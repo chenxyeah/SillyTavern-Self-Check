@@ -1000,10 +1000,10 @@ test('empty floating instructions stay disabled and instruction names remain esc
     assert.equal(app.run("setInstructionActivation('empty', 'always')"), false);
 });
 
-test('version/identity are formal v0.4.18; release metadata and UI stay in sync', () => {
+test('version/identity are formal v0.4.19; release metadata and UI stay in sync', () => {
     const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url)));
     const release = JSON.parse(readFileSync(new URL('../version.json', import.meta.url)));
-    assert.equal(manifest.version, '0.4.18');
+    assert.equal(manifest.version, '0.4.19');
     assert.equal(release.version, manifest.version);
     assert.equal(manifest.homePage, 'https://github.com/chenxyeah/SillyTavern-Self-Check');
     const app = plugin();
@@ -1799,6 +1799,194 @@ function profileApp() {
         applyTheme = renderAll = clearRuntimePrompts = () => {}; beginEditSession();`);
     return app;
 }
+
+function partialDualApp({ transform = false, failureMode = 'fallback_single', retry = true } = {}) {
+    const app = plugin();
+    const prompts = [];
+    app.st.setExtensionPrompt = (key, text) => prompts.push({key, text});
+    app.st.chatMetadata = {};
+    app.run(`testSettings=clone(editDraft); testSettings.mode='dual_api';
+        testSettings.dualApi.transformFormat=${transform}; testSettings.dualApi.failureMode='${failureMode}';
+        testSettings.dualApi.retryTransient=${retry}; normalizeSettings=()=>testSettings; editDraft=testSettings;
+        testQuestions=[1,2,3,4].map(n=>({id:'saved-'+n,text:'测试题'+n,type:'open',requireEvidence:n===1}));
+        getActiveQuestions=getDualApiQuestions=()=>clone(testQuestions);
+        getActiveReferences=getSelectedTemporaryInstructions=()=>[];
+        buildDualApiMessages=()=>[{role:'user',content:'TEST'}]; renderAll=()=>{};
+        waitForDualApiRetry=async()=>{};`);
+    return { ...app, prompts,
+        async start() { await app.run(`sillyTavernSelfCheckInterceptor([],10000,()=>{testAborted=true},'normal')`); },
+        async finish() {
+            app.st.chat=[{is_user:false,mes:'<content>MAIN_BODY_UNCHANGED</content>'}];
+            await app.run('handleMessageReceived(0)');
+            return app.st.chatMetadata.sillytavern_self_check_latest;
+        },
+    };
+}
+
+const partialCheck = '<stsc_self_check><item id="q1"><answer>FIRST_ANSWER</answer></item><item id="q3"><answer>THIRD_ANSWER</answer></item></stsc_self_check>';
+const emptyCheck = '<stsc_self_check></stsc_self_check>';
+const responseText = text => new Response(JSON.stringify({choices:[{message:{content:text}}]}));
+
+test('explicit answer IDs preserve holes rather than shifting later answers into missing questions', () => {
+    const app = partialDualApp();
+    for (const text of [partialCheck,
+        '<stsc_self_check><item id="q3"><answer>THIRD_ANSWER</answer></item><item id="q1"><answer>FIRST_ANSWER</answer></item></stsc_self_check>',
+        '<stsc_self_check><item index="1"><answer>FIRST_ANSWER</answer></item><item index="3"><answer>THIRD_ANSWER</answer></item></stsc_self_check>',
+        '<stsc_self_check><item id="saved-1"><answer>FIRST_ANSWER</answer></item><item id="saved-3"><answer>THIRD_ANSWER</answer></item></stsc_self_check>']) {
+        app.scope.partialText=text;
+        const parsed=JSON.parse(app.run('JSON.stringify(parseModelOutput(partialText,testQuestions))'));
+        assert.deepEqual(parsed.answers.map(row=>row.answer), ['FIRST_ANSWER','','THIRD_ANSWER','']);
+        assert.deepEqual(parsed.answers.map(row=>row.id), ['saved-1','saved-2','saved-3','saved-4']);
+    }
+    app.scope.partialText='<stsc_self_check><item id="q3"><answer>ONLY_THIRD</answer></item></stsc_self_check>';
+    assert.equal(app.run('parseModelOutput(partialText,testQuestions).answers[0].answer'), '');
+    assert.equal(app.run('parseModelOutput(partialText,testQuestions).answers[2].answer'), 'ONLY_THIRD');
+});
+
+test('partial dual results stay dual and persist all question slots for both injection and failure modes', async () => {
+    for (const transform of [false,true]) for (const failureMode of ['fallback_single','stop']) for (const retry of [false,true]) {
+        const app=partialDualApp({transform,failureMode,retry});
+        let calls=0;
+        app.scope.fetch=async()=>{calls++;return responseText(partialCheck)};
+        await app.start();
+        assert.equal(calls,1,'missing questions or evidence must not trigger a paid retry');
+        assert.equal(app.run('typeof testAborted'), 'undefined');
+        assert.equal(app.run('pendingRun.mode'), 'dual_api');
+        assert.equal(app.run('pendingRun.dualParsed.status'), 'dual_partial');
+        assert.equal(app.notices.length,0,'no failure/fallback popup for accepted partial answers');
+        const injection=app.prompts.find(row=>row.key==='stsc_dual_main'&&row.text)?.text;
+        assert.ok(injection?.includes('FIRST_ANSWER')); assert.ok(injection?.includes('THIRD_ANSWER'));
+        assert.ok(!injection.includes('该题AI未作出回答')); assert.ok(!injection.includes('AI未提供该题依据'));
+        assert.ok(!injection.includes('测试题2')); assert.ok(!injection.includes('测试题4'));
+        assert.ok(!app.prompts.some(row=>row.key==='stsc_main'&&row.text));
+        const result=await app.finish();
+        assert.equal(result.mode,'dual_api'); assert.equal(result.status,'dual_partial');
+        assert.equal(result.answeredCount,2); assert.equal(result.expectedCount,4);
+        assert.deepEqual(Array.from(result.answers,row=>row.answer), ['FIRST_ANSWER','','THIRD_ANSWER','']);
+        assert.equal(result.answers[0].evidence,'');
+        assert.equal(app.st.chat[0].mes,'<content>MAIN_BODY_UNCHANGED</content>');
+        app.run('renderStatusTab(); renderFloatingCheckPage()');
+        for (const selector of ['#stsc_tab_status','#stsc_floating_content']) {
+            assert.ok(app.html[selector].includes('该题AI未作出回答'));
+            assert.ok(app.html[selector].includes('AI未提供该题依据'));
+            assert.ok(app.html[selector].includes('THIRD_ANSWER'));
+        }
+        assert.equal(app.run('statusText(getLatestResult().status)'), '双API自检部分完成');
+        assert.equal(app.run('latestHasUnreadIssue()'),true);
+        await app.run('markLatestIssueViewed()');
+        assert.equal(app.run('latestHasUnreadIssue()'),false);
+        const logs=app.run('testSettings.logs');
+        assert.equal(logs.at(-1).level,'warning');
+        assert.ok(!logs.some(log=>log.stage==='自检API'));
+        assert.ok(logs.at(-1).handling.includes('没有因缺项回退单API'));
+    }
+});
+
+test('all questions answered but missing required evidence still displays answers without fallback', async () => {
+    const app=partialDualApp({failureMode:'stop'});
+    app.scope.fetch=async()=>responseText('<stsc_self_check>'+[1,2,3,4].map(n=>`<item id="q${n}"><answer>ANSWER_${n}</answer></item>`).join('')+'</stsc_self_check>');
+    await app.start();
+    const result=await app.finish();
+    assert.equal(result.mode,'dual_api'); assert.equal(result.status,'dual_partial');
+    assert.equal(result.answeredCount,4); assert.equal(result.answers[0].evidence,'');
+    assert.ok(result.formatIssues.some(issue=>issue.includes('依据')));
+});
+
+test('complete dual check remains a normal success and does not show partial warnings', async () => {
+    const app=partialDualApp();
+    app.scope.fetch=async()=>responseText('<stsc_self_check>'+[1,2,3,4].map(n=>`<item id="q${n}"><answer>ANSWER_${n}</answer><evidence>BASIS_${n}</evidence></item>`).join('')+'</stsc_self_check>');
+    await app.start();
+    const result=await app.finish();
+    assert.equal(result.mode,'dual_api'); assert.equal(result.status,'dual_ok');
+    assert.equal(result.answeredCount,4); assert.equal(app.run('latestHasUnreadIssue()'),false);
+    assert.equal(app.run('testSettings.logs.at(-1).level'),'info');
+});
+
+test('duplicate known IDs never fill an unanswered question and anonymous legacy items still recover by position', () => {
+    const app=partialDualApp();
+    app.scope.checkText='<stsc_self_check><item id="q1"><answer>FIRST</answer></item><item id="q1"><answer>DUPLICATE</answer></item><item id="q3" index="2"><answer>THIRD</answer></item></stsc_self_check>';
+    assert.equal(app.run('parseModelOutput(checkText,testQuestions).answers[1].answer'),'');
+    assert.equal(app.run('parseModelOutput(checkText,testQuestions).answers[2].answer'),'THIRD');
+    app.scope.checkText='<stsc_self_check><item><answer>ANONYMOUS_FIRST</answer></item><item><answer>ANONYMOUS_SECOND</answer></item></stsc_self_check>';
+    assert.equal(app.run('parseModelOutput(checkText,testQuestions).answers[0].answer'),'ANONYMOUS_FIRST');
+    assert.equal(app.run('parseModelOutput(checkText,testQuestions).answers[1].answer'),'ANONYMOUS_SECOND');
+});
+
+test('partial-result acceptance does not bypass provider authentication errors', async () => {
+    const app=partialDualApp({failureMode:'stop'});
+    let calls=0;
+    app.scope.fetch=async()=>{calls++;return new Response('{}',{status:401})};
+    await app.start();
+    assert.equal(calls,1); assert.equal(app.run('pendingRun'),null); assert.equal(app.run('testAborted'),true);
+    assert.ok(!app.prompts.some(row=>row.key==='stsc_dual_main'&&row.text));
+});
+
+test('finished SSE can return a partial dual check without triggering recovery', async () => {
+    const app=partialDualApp();
+    let calls=0;
+    app.scope.fetch=async()=>{calls++;return new Response('data: '+JSON.stringify({choices:[{delta:{content:partialCheck},finish_reason:'stop'}]})+'\n\n')};
+    await app.start();
+    assert.equal(calls,1); assert.equal(app.run('pendingRun.dualParsed.status'),'dual_partial');
+});
+
+test('zero usable answers still respects the configured fallback or stop instead of claiming partial success', async () => {
+    for (const failureMode of ['fallback_single','stop']) for (const retry of [false,true]) {
+        const app=partialDualApp({failureMode,retry});
+        let calls=0;
+        app.scope.fetch=async()=>{calls++;return responseText(emptyCheck)};
+        await app.start();
+        assert.equal(calls,retry?2:1);
+        if (failureMode==='fallback_single') {
+            assert.equal(app.run('pendingRun.mode'),'single');
+            assert.ok(app.prompts.some(row=>row.key==='stsc_main'&&row.text));
+        } else {
+            assert.equal(app.run('pendingRun'),null); assert.equal(app.run('testAborted'),true);
+        }
+        assert.ok(!app.prompts.some(row=>row.key==='stsc_dual_main'&&row.text));
+    }
+});
+
+test('tagless text and evidence-only blocks do not count as usable answers', async () => {
+    for (const text of ['没有自检标签的文本','<stsc_self_check><item id="q1"><evidence>ONLY_EVIDENCE</evidence></item></stsc_self_check>']) {
+        const app=partialDualApp({retry:false});
+        app.scope.fetch=async()=>responseText(text);
+        await app.start();
+        assert.equal(app.run('pendingRun.mode'),'single');
+    }
+});
+
+test('empty first response can recover partial answers without a third attempt', async () => {
+    const app=partialDualApp();
+    let calls=0;
+    app.scope.fetch=async()=>responseText(++calls===1?emptyCheck:partialCheck);
+    await app.start();
+    assert.equal(calls,2); assert.equal(app.run('pendingRun.mode'),'dual_api');
+    assert.equal(app.run('pendingRun.dualParsed.status'),'dual_partial');
+});
+
+test('optional review recovery keeps the first partial answers even if retry contains fewer answers', async () => {
+    const app=partialDualApp();
+    app.run('testSettings.dualApi.previousReview=true; getReviewSource=()=>({output:"PREVIOUS_BODY"})');
+    let calls=0;
+    app.scope.fetch=async()=>responseText(++calls===1?partialCheck:'<stsc_previous_review><status>ok</status></stsc_previous_review>'+emptyCheck);
+    await app.start();
+    assert.equal(calls,2); assert.equal(app.run('pendingRun.mode'),'dual_api');
+    assert.equal(app.run('pendingRun.dualParsed.answers[0].answer'),'FIRST_ANSWER');
+    assert.equal(app.run('pendingRun.dualParsed.answers[2].answer'),'THIRD_ANSWER');
+    assert.equal(app.run('pendingRun.previousReview.status'),'ok');
+});
+
+test('failed optional review recovery never discards already available partial answers', async () => {
+    const app=partialDualApp({failureMode:'stop'});
+    app.run('testSettings.dualApi.previousReview=true; getReviewSource=()=>({output:"PREVIOUS_BODY"})');
+    let calls=0;
+    app.scope.fetch=async()=>++calls===1?responseText(partialCheck):new Response('{}',{status:502});
+    await app.start();
+    assert.equal(calls,2); assert.equal(app.run('pendingRun.mode'),'dual_api');
+    assert.equal(app.run('pendingRun.dualParsed.status'),'dual_partial');
+    assert.equal(app.run('pendingRun.previousReview.status'),'missing');
+    assert.equal(app.run('typeof testAborted'),'undefined');
+});
 
 test('API profile migration preserves old connection once and survives a new editing session', () => {
     const app = profileApp();

@@ -54,6 +54,10 @@ test('legacy HTTP200/key wording stays ambiguous instead of asserting auth failu
 });
 
 test('result links survive compacting and distinguish duplicate output from incomplete answers', () => {
+    assert.deepEqual(getResultHelpIds({mode:'dual_api',status:'dual_partial',answeredCount:2,expectedCount:4,
+        formatIssues:['缺少问题“测试2”的回答。','问题“测试1”已勾选需要依据，但AI没有输出独立的<evidence>依据。']},'正文'),[2,4]);
+    assert.ok(COMMON_ERROR_HELP[1].impact.includes('不因漏题回退或停止'));
+    assert.ok(COMMON_ERROR_HELP[3].impact.includes('不会仅因缺依据'));
     const base={status:'format_error',answeredCount:4,expectedCount:4};
     assert.deepEqual(getResultHelpIds({...base,formatIssues:['酒馆主API意外重复输出了自检内容，插件已自动移除。']},'正文'),[7]);
     assert.deepEqual(getResultHelpIds({...base,formatIssues:['问题“测试”已勾选需要依据，但AI没有输出独立的<evidence>依据。']},'正文'),[4]);

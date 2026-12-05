@@ -11,7 +11,7 @@ import { createGenerationWatchdog } from './request-lifecycle.mjs';
 const STSC_MODULE = 'sillytavern_self_check';
 const STSC_FOLDER = 'third-party/SillyTavern-Self-Check';
 const STSC_CHAT_META_KEY = 'sillytavern_self_check_latest';
-const STSC_VERSION = '0.4.18';
+const STSC_VERSION = '0.4.19';
 const STSC_DEV_MODULE = 'sillytavern_self_check_dev';
 const STSC_DEV_MIGRATION_BACKUP = 'sillytavern_self_check_before_dev_import';
 const STSC_LOG_LIMIT = 500;
@@ -50,12 +50,12 @@ const STSC_REMOTE_RELEASE_URLS = Object.freeze([
 const STSC_EXTENSION_FOLDER_NAME = 'SillyTavern-Self-Check';
 const STSC_RELEASE_INFO = Object.freeze({
     version: STSC_VERSION,
-    releasedAt: '2026-11-23',
-    title: '自定义副API等待时间与重试修复',
+    releasedAt: '2026-12-05',
+    title: '双API保留部分自检答案',
     changes: Object.freeze([
-        '副API等待时间可设为60～900秒，保留默认150秒，并随API配置保存。',
-        '首次请求、瞬时错误重试和不完整答案补救统一使用设置值，不再把重试强制缩短到60秒。',
-        '精简重复的重试失败提示，保留最多一次补救、后台保护和原有回退或停止设置。',
+        '双API漏题或缺依据时保留已有答案，不再仅因缺项重试、回退单API或停止。',
+        '未回答与缺少依据的题目逐项提示，状态显示“双API自检部分完成”。',
+        '修复漏题时后续答案前移错配；完全没有可用答案、连接失败等仍按原设置处理。',
     ]),
 });
 
@@ -312,6 +312,11 @@ function addGenerationResultLog(latest, visibleBody = '') {
         level = 'warning';
         message = `${character}：正文已经输出，但没有找到插件要求的自检回答。`;
         handlingParts.push('正文已保留；本轮没有可用的自检结论。请检查当前模式、提示词是否被其他预设覆盖，或查看前后的API记录。');
+    } else if (latest.status === 'dual_partial') {
+        level = 'warning';
+        message = `${character}：双API自检部分完成，已收到 ${countText} 回答；正文已经输出。`;
+        handlingParts.push('已保留现有答案；漏答或缺依据的题目已标记，没有因缺项回退单API。');
+        if (formatDetails.length) handlingParts.push(`具体情况：${formatDetails.join('；')}`);
     } else if (latest.status === 'format_error' || (expected && answered < expected)) {
         level = 'warning';
         message = `${character}：收到了自检内容，但只完整识别到 ${countText}；正文已经输出。`;
@@ -2625,6 +2630,7 @@ function dualApiAnswerRows(questions, parsed) {
 function buildDualApiRawInjection(questions, parsed) {
     const rows = dualApiAnswerRows(questions, parsed).filter(row => row.answer);
     if (!rows.length) return '';
+    const partial = !dualParsedIsComplete(parsed, questions);
 
     const content = rows.map(row => [
         `Q${row.index}：${row.question}`,
@@ -2633,8 +2639,9 @@ function buildDualApiRawInjection(questions, parsed) {
     ].filter(Boolean).join('\n')).join('\n\n');
 
     return `
-[墨提斯之镜｜本轮已完成独立自检]
-以下内容是我在生成正文前已经完成的本轮自检结论。接下来必须依据这些结论继续写作，不得忽略、否定或绕过；不要在最终回复中重复、解释或展示自检内容。
+[墨提斯之镜｜${partial ? '本轮已取得的独立自检结论（部分）' : '本轮已完成独立自检'}]
+以下内容是我在生成正文前已经取得的本轮自检结论。接下来必须依据这些结论继续写作，不得忽略、否定或绕过；不要在最终回复中重复、解释或展示自检内容。
+${partial ? '这里只包含已有答案。未列出的检查尚未完成，缺失的依据也未提供；不能当作全部检查通过，不要凭空补写自检答案或依据。' : ''}
 
 输出边界：本插件不要求新增或展示思维链。若当前接口或预设原本要求可见推理区，必须先完整关闭推理标签；最终可见正文必须位于 <think>、<thinking>、<reasoning>、<analysis> 及同类推理标签之外。
 
@@ -2660,6 +2667,7 @@ function buildDualApiContractInjection(questions, parsed) {
     return `
 [墨提斯之镜｜本轮写作执行规范]
 以下YAML是本轮正文必须执行的内部规范。不得冲突、弱化或绕过；不得在最终回复中复述、解释或暴露这份规范。
+${!dualParsedIsComplete(parsed, questions) ? '这里只转换已有答案，未答项不视为检查通过；不要凭空补写自检答案或缺失依据。' : ''}
 STSC_EXECUTION_CONTRACT:
   priority: mandatory
   disclosure: forbidden
@@ -2743,10 +2751,14 @@ function dualParsedIsComplete(parsed, questions) {
     return Boolean(questions.length && dualParsedMissingRequirements(parsed, questions).length === 0);
 }
 
-function dualIncompleteMessage(parsed, questions) {
-    const answered = (parsed?.answers || []).filter(answer => answer.answer?.trim()).length;
-    const missing = dualParsedMissingRequirements(parsed, questions).length;
-    return `自检API返回格式不完整：识别到 ${answered}/${questions.length} 题，仍有 ${missing} 题缺少回答或必要依据。`;
+function dualParsedHasAnswers(parsed) {
+    return Boolean((parsed?.answers || []).some(answer => answer.answer?.trim()));
+}
+
+function dualNoAnswersError(attempts = 1) {
+    return Object.assign(new Error('自检API没有返回任何可识别的自检答案。本轮没有可用答案，不是仅有部分题目漏答。'), {
+        code: 'empty', transient: false, attempts,
+    });
 }
 
 async function saveLatestResult(result) {
@@ -2765,12 +2777,12 @@ function getLatestResult() {
 }
 
 function latestHasUnreadIssue(latest = getLatestResult()) {
-    return Boolean(latest && ['missing', 'format_error'].includes(latest.status) && latest.issueViewed !== true);
+    return Boolean(latest && ['missing', 'format_error', 'dual_partial'].includes(latest.status) && latest.issueViewed !== true);
 }
 
 async function markLatestIssueViewed() {
     const latest = getLatestResult();
-    if (!latest || !['missing', 'format_error'].includes(latest.status) || latest.issueViewed === true) return;
+    if (!latest || !['missing', 'format_error', 'dual_partial'].includes(latest.status) || latest.issueViewed === true) return;
     latest.issueViewed = true;
     $('#stsc_floating_badge').addClass('stsc-hidden');
     await saveLatestResult(latest);
@@ -2982,13 +2994,19 @@ function parseModelOutput(text, expectedQuestions = []) {
 
     const usedItems = new Set();
     let usedOrderFallback = false;
+    // Reserve explicitly numbered items before positional recovery: q3 must not
+    // be consumed by a missing q2 merely because q3 is the second returned item.
+    const itemTargets = result.items.map(item => {
+        const id = String(item.id || '').toLowerCase();
+        const exact = id ? expectedQuestions.findIndex(question => String(question.id || '').toLowerCase() === id) : -1;
+        if (exact >= 0) return exact;
+        const numbered = id.match(/^q?([1-9]\d*)$/);
+        const number = numbered ? Number(numbered[1]) : item.index;
+        return number >= 1 && number <= expectedQuestions.length ? number - 1 : -1;
+    });
     result.answers = expectedQuestions.map((question, questionIndex) => {
-        const aliases = new Set([String(question.id || '').toLowerCase(), `q${questionIndex + 1}`, String(questionIndex + 1)]);
-        let itemIndex = result.items.findIndex((item, index) => !usedItems.has(index) && item.id && aliases.has(item.id.toLowerCase()));
-        if (itemIndex < 0) {
-            itemIndex = result.items.findIndex((item, index) => !usedItems.has(index) && item.index === questionIndex + 1);
-        }
-        if (itemIndex < 0 && result.items[questionIndex] && !usedItems.has(questionIndex)) {
+        let itemIndex = itemTargets.findIndex((target, index) => !usedItems.has(index) && target === questionIndex);
+        if (itemIndex < 0 && result.items[questionIndex] && !usedItems.has(questionIndex) && itemTargets[questionIndex] < 0) {
             itemIndex = questionIndex;
             usedOrderFallback = true;
         }
@@ -3078,7 +3096,7 @@ function makeLatestResult({ parsed, questions, mode, messageId, rawOverride = ''
         characterName: entity.name,
         mode,
         status,
-        issueViewed: !['missing', 'format_error'].includes(status),
+        issueViewed: !['missing', 'format_error', 'dual_partial'].includes(status),
         formatIssues: parsed.formatIssues || [],
         recoveryNotes: parsed.recoveryNotes || [],
         rawCheck: rawOverride || parsed.rawCheck || '',
@@ -3097,6 +3115,7 @@ function statusText(status) {
         missing: '本轮AI未输出自检问答',
         strict_ok: '双阶段自检已完成',
         dual_ok: '双API自检已完成',
+        dual_partial: '双API自检部分完成',
         recovered: '自检格式已自动修复',
     }[status] || '暂无状态';
 }
@@ -3106,6 +3125,7 @@ function statusIcon(status) {
         ok: '✓',
         strict_ok: '✓',
         dual_ok: '✓',
+        dual_partial: '⚠',
         recovered: '✓',
         format_error: '⚠',
         missing: '!',
@@ -3114,7 +3134,7 @@ function statusIcon(status) {
 
 function statusClass(status) {
     if (status === 'ok' || status === 'strict_ok' || status === 'dual_ok' || status === 'recovered') return 'stsc-status-ok';
-    if (status === 'format_error') return 'stsc-status-warning';
+    if (status === 'format_error' || status === 'dual_partial') return 'stsc-status-warning';
     if (status === 'missing') return 'stsc-status-error';
     return '';
 }
@@ -3292,11 +3312,12 @@ globalThis.sillyTavernSelfCheckInterceptor = async function (_chat, _contextSize
             let rawCheck = initialResponse.text;
             let dualParsed = parseModelOutput(rawCheck, dualQuestions);
             let previousReview = parsePreviousReview(rawCheck);
-            const initialSelfCheckComplete = dualParsedIsComplete(dualParsed, dualQuestions);
+            const initialSelfCheckUsable = dualParsedHasAnswers(dualParsed);
             const initialReviewMissing = reviewExpected && !previousReview;
 
-            if ((!initialSelfCheckComplete || initialReviewMissing) && settings.dualApi.retryTransient && initialResponse.attempts === 1) {
-                const firstIncomplete = initialSelfCheckComplete ? '' : dualIncompleteMessage(dualParsed, dualQuestions);
+            // Missing questions/evidence are now displayable partial results,
+            // not a reason to retry, stop, or fall back to the single API.
+            if ((!initialSelfCheckUsable || initialReviewMissing) && settings.dualApi.retryTransient && initialResponse.attempts === 1) {
                 try {
                     const retryResponse = await callDualApiSelfCheck({
                         chat: _chat,
@@ -3308,44 +3329,37 @@ globalThis.sillyTavernSelfCheckInterceptor = async function (_chat, _contextSize
                     const retryRawCheck = retryResponse.text;
                     const retryParsed = parseModelOutput(retryRawCheck, dualQuestions);
                     const retryReview = parsePreviousReview(retryRawCheck);
-                    const retrySelfCheckComplete = dualParsedIsComplete(retryParsed, dualQuestions);
-                    if (retrySelfCheckComplete && (!initialSelfCheckComplete || retryReview)) {
+                    if (!initialSelfCheckUsable) {
+                        if (!dualParsedHasAnswers(retryParsed)) throw dualNoAnswersError(2);
                         rawCheck = retryRawCheck;
                         dualParsed = retryParsed;
                         previousReview = retryReview || previousReview;
                         dualParsed.repaired = true;
                         dualParsed.recoveryNotes ||= [];
-                        dualParsed.recoveryNotes.push(initialSelfCheckComplete
-                            ? '首次返回漏掉上一轮复盘，插件已通过精简上下文重试取得复盘结果。'
-                            : '首次返回不完整，插件已通过精简上下文重试并取得完整自检结果。');
+                        dualParsed.recoveryNotes.push('首次没有可识别的自检答案，插件已通过精简上下文重试取得可用答案；若仍有缺项，将逐题标记。');
                         if (dualParsed.status === 'ok') dualParsed.status = 'recovered';
-                    } else if (initialSelfCheckComplete && retryReview) {
+                    } else if (retryReview) {
                         previousReview = retryReview;
                         dualParsed.recoveryNotes ||= [];
-                        dualParsed.recoveryNotes.push('插件已从精简重试中恢复上一轮复盘，并保留首次返回的完整本轮自检。');
-                    } else if (!initialSelfCheckComplete) {
-                        throw new Error(`${firstIncomplete} 精简重试后仍然不完整：${dualIncompleteMessage(retryParsed, dualQuestions)}`);
+                        dualParsed.recoveryNotes.push('插件已从精简重试中恢复上一轮复盘，并保留首次返回的本轮自检答案。');
                     } else {
                         dualParsed.recoveryNotes ||= [];
                         dualParsed.recoveryNotes.push('插件已重试上一轮复盘，但模型仍未返回复盘标签。');
                     }
                 } catch (retryError) {
-                    if (!initialSelfCheckComplete) {
-                        if (String(retryError?.message || '').startsWith(firstIncomplete)) throw retryError;
-                        throw new Error(`${firstIncomplete} 精简重试失败：${dualApiFailureMessage(retryError)}`);
+                    if (!initialSelfCheckUsable) {
+                        if (retryError?.code === 'empty' && retryError.attempts === 2) throw retryError;
+                        const failure = dualNoAnswersError(2);
+                        failure.message += ` 精简重试失败：${dualApiFailureMessage(retryError)}`;
+                        throw failure;
                     }
                     dualParsed.recoveryNotes ||= [];
                     dualParsed.recoveryNotes.push(`上一轮复盘重试失败：${dualApiFailureMessage(retryError)}`);
                 }
             }
 
-            if (!dualParsedIsComplete(dualParsed, dualQuestions)) {
-                throw new Error(dualIncompleteMessage(dualParsed, dualQuestions));
-            }
-            if (dualParsed.status === 'missing') {
-                dualParsed.status = 'format_error';
-                dualParsed.formatIssues.push('独立自检API返回了文本，但没有按要求输出 <stsc_self_check> 结构。');
-            }
+            if (!dualParsedHasAnswers(dualParsed)) throw dualNoAnswersError(initialResponse.attempts);
+            if (!dualParsedIsComplete(dualParsed, dualQuestions)) dualParsed.status = 'dual_partial';
             if (reviewContentMissing) {
                 previousReview = {
                     timestamp: Date.now(), status: 'content_missing', issues: [],
@@ -3356,7 +3370,7 @@ globalThis.sillyTavernSelfCheckInterceptor = async function (_chat, _contextSize
                     timestamp: Date.now(),
                     status: 'missing',
                     issues: [],
-                    reason: '自检API没有按要求返回 <stsc_previous_review> 复盘标签；本轮自检与正文仍正常完成。',
+                    reason: '自检API没有按要求返回 <stsc_previous_review> 复盘标签；本轮已识别的自检答案仍会用于正文，未答项单独标记。',
                 };
             }
             pendingRun.dualCheck = rawCheck;
@@ -3458,7 +3472,7 @@ function renderAnswerCard(answer, index) {
     const number = index + 1;
     const evidence = answer.evidence || '';
     const evidenceHtml = (answer.requireEvidence || evidence)
-        ? `<div class="stsc-evidence-text"><span class="stsc-qa-label">A${number}依据：</span>${escapeHtml(evidence || '（未识别到依据）')}</div>`
+        ? `<div class="stsc-evidence-text"><span class="stsc-qa-label">A${number}依据：</span>${escapeHtml(evidence || '（AI未提供该题依据）')}</div>`
         : '';
     const sourceHtml = answer.source
         ? `<div class="stsc-answer-source">问题来源：${escapeHtml(answer.source)}</div>`
@@ -3466,7 +3480,7 @@ function renderAnswerCard(answer, index) {
     return `
         <div class="stsc-answer-card">
             <div class="stsc-question-text"><span class="stsc-qa-label">Q${number}：</span>${escapeHtml(answer.question || '')}</div>
-            <div class="stsc-answer-text"><span class="stsc-qa-label">A${number}：</span>${escapeHtml(answer.answer || '（未识别到回答）')}</div>
+            <div class="stsc-answer-text"><span class="stsc-qa-label">A${number}：</span>${escapeHtml(answer.answer || '（该题AI未作出回答）')}</div>
             ${evidenceHtml}
             ${sourceHtml}
         </div>`;
@@ -3487,7 +3501,7 @@ function renderStatusTab() {
             : `<div class="stsc-test-result">${escapeHtml(latest.rawCheck || '没有可显示的自检内容。')}</div>`;
 
         const issues = (latest.formatIssues || []).length
-            ? `<div class="stsc-section"><div class="stsc-section-title stsc-status-warning">格式提示</div>${latest.formatIssues.map(x => `<div>• ${escapeHtml(x)}</div>`).join('')}</div>`
+            ? `<div class="stsc-section"><div class="stsc-section-title stsc-status-warning">${latest.status === 'dual_partial' ? '缺项与格式提示' : '格式提示'}</div>${latest.formatIssues.map(x => `<div>• ${escapeHtml(x)}</div>`).join('')}</div>`
             : '';
 
         latestHtml = `
@@ -4332,7 +4346,7 @@ function renderSettingsTab() {
                 <div class="stsc-field">
                     <label>瞬时错误补救</label>
                     <label class="checkbox_label"><input id="stsc_dual_retry_transient" type="checkbox" ${dual.retryTransient ? 'checked' : ''}> 自动精简重试一次</label>
-                    <div class="stsc-muted">仅用于超时、限流、服务器异常、网络中断及不完整回答；认证失败不会重试。切后台后连接中断不会自动重发副API，以免重复计费；后续仍按失败处理设置回退或停止。</div>
+                    <div class="stsc-muted">用于超时、限流、服务器异常、网络中断、完全没有可用自检答案或缺少复盘。已有部分答案时，漏题／缺依据只标记缺项，不因此重试、回退或停止。认证失败不重试；切后台后断连也不自动重发副API。</div>
                 </div>
             </div>
 
@@ -4685,7 +4699,7 @@ function renderFloatingBadge() {
     const hasUnreadIssue = latestHasUnreadIssue(latest);
     $('#stsc_floating_badge')
         .toggleClass('stsc-hidden', !hasUnreadIssue)
-        .text(latest?.status === 'format_error' ? '⚠' : '!');
+        .text(['format_error', 'dual_partial'].includes(latest?.status) ? '⚠' : '!');
 }
 
 function renderFloatingCheckPage() {
@@ -4700,7 +4714,7 @@ function renderFloatingCheckPage() {
 
     $('#stsc_floating_subtitle').text(`${statusText(latest.status)}｜${new Date(latest.timestamp).toLocaleString()}`);
     const issues = (latest.formatIssues || []).length
-        ? `<div class="stsc-section"><div class="stsc-section-title stsc-status-warning">格式提示</div>${latest.formatIssues.map(x => `<div>• ${escapeHtml(x)}</div>`).join('')}</div>`
+        ? `<div class="stsc-section"><div class="stsc-section-title stsc-status-warning">${latest.status === 'dual_partial' ? '缺项与格式提示' : '格式提示'}</div>${latest.formatIssues.map(x => `<div>• ${escapeHtml(x)}</div>`).join('')}</div>`
         : '';
     const answers = (latest.answers || []).length
         ? latest.answers.map((answer, index) => renderAnswerCard(answer, index)).join('')
