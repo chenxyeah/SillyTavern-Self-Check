@@ -9,6 +9,9 @@ import { createGenerationWatchdog } from '../request-lifecycle.mjs';
 const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8').replace(/^import[\s\S]*?;\r?\n/gm, '');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+// Settings, keys, personas and chat values in this suite are synthetic fixtures.
+// The fake context and mocked fetch never load real account data or call providers.
+
 function plugin() {
     const html = {};
     const events = new Map();
@@ -1000,10 +1003,10 @@ test('empty floating instructions stay disabled and instruction names remain esc
     assert.equal(app.run("setInstructionActivation('empty', 'always')"), false);
 });
 
-test('version/identity are formal v0.4.19; release metadata and UI stay in sync', () => {
+test('version/identity are formal v0.4.20; release metadata and UI stay in sync', () => {
     const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url)));
     const release = JSON.parse(readFileSync(new URL('../version.json', import.meta.url)));
-    assert.equal(manifest.version, '0.4.19');
+    assert.equal(manifest.version, '0.4.20');
     assert.equal(release.version, manifest.version);
     assert.equal(manifest.homePage, 'https://github.com/chenxyeah/SillyTavern-Self-Check');
     const app = plugin();
@@ -2375,6 +2378,152 @@ test('same ended generation still clears its abandoned result after delay', () =
     app.run(`clearRuntimePrompts=()=>{}; addRuntimeLog=()=>{}; pendingRun={startedAt:Date.now()-10000}; onGenerationEnded();`);
     timers.shift()();
     assert.equal(app.run('pendingRun'), null);
+});
+
+function messageLifecycleApp() {
+    const app=plugin();
+    const timers=[];
+    app.scope.setTimeout=(fn,delay)=>{timers.push({fn,delay});return timers.length};
+    app.st.chatMetadata={};
+    const check='<stsc_self_check>'+Array.from({length:20},(_,i)=>`<item id="q${i+1}"><answer>FIXTURE_ANSWER_${i+1}</answer></item>`).join('')+'</stsc_self_check>';
+    app.st.chat=[{is_user:false,mes:check+'<content>FIXTURE_BODY</content>'}];
+    app.run(`testSettings=clone(editDraft); testSettings.mode='single'; normalizeSettings=()=>testSettings; editDraft=testSettings;
+        testQuestions=Array.from({length:20},(_,i)=>({id:'q'+(i+1),text:'测试题'+(i+1),type:'open',requireEvidence:false}));
+        renderAll=()=>{}; clearCount=0; activePrompt='OLD_PROMPT'; clearRuntimePrompts=()=>{clearCount++;activePrompt=''};
+        originalRun={mode:'single',questions:testQuestions,targetMessageFloor:0,startedAt:Date.now()-10000}; pendingRun=originalRun;`);
+    return {...app,check,timers,fireEndChecks(){for(const timer of timers.splice(0))timer.fn()}};
+}
+
+test('slow chat saving cannot turn a completed 20/20 result into a missing-body failure five seconds later', async () => {
+    const app=messageLifecycleApp();
+    let finishSave;
+    app.st.saveChat=()=>new Promise(resolve=>{finishSave=resolve});
+    app.run('onGenerationEnded()');
+    assert.equal(app.timers[0].delay,5000);
+    const pending=app.run('handleMessageReceived(0)');
+    await tick();
+    assert.equal(app.run('pendingRun'),null,'result is received before slow persistence finishes');
+    assert.equal(app.run('getLatestResult().answeredCount'),20);
+    assert.equal(app.run('getLatestResult().expectedCount'),20);
+    assert.equal(app.run('testSettings.logs.length'),1);
+    assert.equal(app.run('testSettings.logs[0].level'),'info');
+    app.fireEndChecks();
+    assert.equal(app.run('testSettings.logs.length'),1);
+    assert.equal(app.st.chat[0].mes,'<content>FIXTURE_BODY</content>');
+    finishSave(); await pending;
+    assert.equal(app.run('testSettings.logs.length'),1);
+});
+
+test('an end notification received during chat saving does not create a new missing-message timer', async () => {
+    const app=messageLifecycleApp();
+    let finishSave;
+    app.st.saveChat=()=>new Promise(resolve=>{finishSave=resolve});
+    const pending=app.run('handleMessageReceived(0)'); await tick();
+    app.run('onGenerationEnded(); onGenerationStopped()');
+    assert.equal(app.timers.length,0); assert.equal(app.run('testSettings.logs.length'),1);
+    finishSave(); await pending;
+    assert.equal(app.run('getLatestResult().answeredCount'),20);
+});
+
+test('duplicate received events during saving cannot strip the result twice or replace it with a missing check', async () => {
+    const app=messageLifecycleApp();
+    let finishSave, saves=0;
+    app.st.saveChat=()=>{saves++;return new Promise(resolve=>{finishSave=resolve})};
+    const pending=app.run('handleMessageReceived(0)'); await tick();
+    await app.run('handleMessageReceived(0)');
+    assert.equal(saves,1); assert.equal(app.run('testSettings.logs.length'),1);
+    assert.equal(app.run('getLatestResult().status'),'ok');
+    assert.equal(app.run('getLatestResult().answeredCount'),20);
+    finishSave(); await pending;
+});
+
+test('a slow result-metadata operation also cannot be mistaken for no AI message', async () => {
+    const app=messageLifecycleApp();
+    let finishMetadata;
+    const saveLatest=app.run('saveLatestResult');
+    app.scope.delayedMetadata=async result=>{await new Promise(resolve=>{finishMetadata=resolve});await saveLatest(result)};
+    app.run('saveLatestResult=delayedMetadata; onGenerationEnded()');
+    const pending=app.run('handleMessageReceived(0)'); await tick();
+    assert.equal(app.run('pendingRun'),null);
+    app.fireEndChecks(); assert.equal(app.run('testSettings.logs.length'),0);
+    finishMetadata(); await pending;
+    assert.equal(app.run('testSettings.logs.length'),1); assert.equal(app.run('getLatestResult().answeredCount'),20);
+});
+
+test('old save completion never clears a new run or its injection prompt', async () => {
+    const app=messageLifecycleApp();
+    let finishSave;
+    app.st.saveChat=()=>new Promise(resolve=>{finishSave=resolve});
+    app.run('onGenerationEnded()');
+    const pending=app.run('handleMessageReceived(0)'); await tick();
+    app.run(`nextRun={...originalRun,startedAt:Date.now()}; pendingRun=nextRun; activePrompt='NEXT_PROMPT';`);
+    const clearCount=app.run('clearCount');
+    app.fireEndChecks(); finishSave(); await pending;
+    assert.equal(app.run('pendingRun===nextRun'),true);
+    assert.equal(app.run('activePrompt'),'NEXT_PROMPT'); assert.equal(app.run('clearCount'),clearCount);
+});
+
+test('an old save finishing after a newer completed message cannot overwrite the latest result', async () => {
+    const app=messageLifecycleApp();
+    let finishOldSave, saves=0;
+    app.st.saveChat=()=>++saves===1?new Promise(resolve=>{finishOldSave=resolve}):Promise.resolve();
+    const old=app.run('handleMessageReceived(0)'); await tick();
+    app.st.chat.push({is_user:false,mes:app.check+'<content>NEW_FIXTURE_BODY</content>'});
+    app.run('pendingRun={...originalRun,targetMessageFloor:1,startedAt:Date.now()}');
+    await app.run('handleMessageReceived(1)');
+    assert.equal(app.run('getLatestResult().messageId'),1);
+    finishOldSave(); await old;
+    assert.equal(app.run('getLatestResult().messageId'),1);
+    assert.equal(app.run('getLatestResult().answeredCount'),20);
+    assert.equal(app.run('testSettings.logs.length'),2);
+});
+
+test('actual chat save errors produce a separate save warning, never a duplicate missing-body error', async () => {
+    for (const synchronous of [false,true]) {
+        const app=messageLifecycleApp();
+        app.st.saveChat=()=>{
+            const error=new Error('SYNTHETIC_CAUSE_NOT_FOR_USER_LOG');
+            if(synchronous)throw error;
+            return Promise.reject(error);
+        };
+        app.run('onGenerationEnded()');
+        await app.run('handleMessageReceived(0)'); app.fireEndChecks();
+        const logs=app.run('testSettings.logs');
+        assert.equal(logs.length,2);
+        const resultLog=logs.find(log=>log.stage==='本轮结果');
+        const saveLog=logs.find(log=>log.stage==='聊天保存');
+        assert.equal(resultLog.level,'info'); assert.equal(saveLog.level,'warning');
+        assert.deepEqual(Array.from(saveLog.helpIds),[8]);
+        assert.ok(!JSON.stringify(logs).includes('SYNTHETIC_CAUSE_NOT_FOR_USER_LOG'));
+        assert.ok(!JSON.stringify(logs).includes('没有收到可保存的AI正文'));
+        assert.equal(app.run('getLatestResult().answeredCount'),20);
+    }
+});
+
+test('actually empty visible output remains a real error even after receiving a message event', async () => {
+    const app=messageLifecycleApp();
+    app.st.chat[0].mes=app.check;
+    app.run('onGenerationEnded()');
+    await app.run('handleMessageReceived(0)'); app.fireEndChecks();
+    const logs=app.run('testSettings.logs');
+    assert.equal(logs.length,1); assert.equal(logs[0].level,'error');
+    assert.ok(logs[0].message.includes('没有生成可显示的正文'));
+    assert.equal(app.st.chat[0].mes,'');
+});
+
+test('irrelevant received events do not suppress detection of a genuinely missing AI message', async () => {
+    for (const kind of ['user','system','older-message']) {
+        const app=messageLifecycleApp();
+        if(kind==='user')app.st.chat[0].is_user=true;
+        if(kind==='system')app.st.chat[0].is_system=true;
+        if(kind==='older-message')app.run('pendingRun.targetMessageFloor=1');
+        await app.run('handleMessageReceived(0)');
+        assert.equal(app.run('pendingRun===originalRun'),true);
+        app.run('onGenerationEnded()'); app.fireEndChecks();
+        const logs=app.run('testSettings.logs');
+        assert.equal(logs.length,1); assert.equal(logs[0].level,'error');
+        assert.ok(logs[0].message.includes('没有收到可保存的AI正文'));
+    }
 });
 
 test('active streams may exceed the old total timeout and all timers clear on success', async () => {

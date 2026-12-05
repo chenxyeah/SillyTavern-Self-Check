@@ -11,7 +11,7 @@ import { createGenerationWatchdog } from './request-lifecycle.mjs';
 const STSC_MODULE = 'sillytavern_self_check';
 const STSC_FOLDER = 'third-party/SillyTavern-Self-Check';
 const STSC_CHAT_META_KEY = 'sillytavern_self_check_latest';
-const STSC_VERSION = '0.4.19';
+const STSC_VERSION = '0.4.20';
 const STSC_DEV_MODULE = 'sillytavern_self_check_dev';
 const STSC_DEV_MIGRATION_BACKUP = 'sillytavern_self_check_before_dev_import';
 const STSC_LOG_LIMIT = 500;
@@ -51,11 +51,11 @@ const STSC_EXTENSION_FOLDER_NAME = 'SillyTavern-Self-Check';
 const STSC_RELEASE_INFO = Object.freeze({
     version: STSC_VERSION,
     releasedAt: '2026-12-05',
-    title: '双API保留部分自检答案',
+    title: '修复成功后重复报没有正文',
     changes: Object.freeze([
-        '双API漏题或缺依据时保留已有答案，不再仅因缺项重试、回退单API或停止。',
-        '未回答与缺少依据的题目逐项提示，状态显示“双API自检部分完成”。',
-        '修复漏题时后续答案前移错配；完全没有可用答案、连接失败等仍按原设置处理。',
+        '修复正文和自检已收到，但聊天保存较慢时5秒后又误报没有正文的问题。',
+        '消息接收与聊天保存分开处理，防止重复事件和旧保存完成时干扰新一轮。',
+        '真实聊天保存异常单独提示，真正空回或未收到消息仍保留检测。',
     ]),
 });
 
@@ -3201,6 +3201,14 @@ async function handleMessageReceived(data) {
         latest = makeLatestResult({ parsed, questions, mode: 'single', messageId });
     }
 
+    // Receiving a result and persisting the chat are separate phases. Claim
+    // this run before any asynchronous work so the end timer/duplicate events
+    // cannot mistake slow saving for a missing AI message. Release only our run;
+    // an older save completion must never clear a newly started generation.
+    if (pendingRun === run) {
+        pendingRun = null;
+        clearRuntimePrompts();
+    }
     refreshMessageDom(messageId, message);
     await saveLatestResult(latest);
     addGenerationResultLog(latest, message.mes || '');
@@ -3209,10 +3217,10 @@ async function handleMessageReceived(data) {
         await context.saveChat?.();
     } catch (error) {
         console.warn('[STSC] 保存已剥离自检的正文失败：', error);
+        const character = runtimeCharacterLabel(latest);
+        addRuntimeLog('warning', '聊天保存', `${character}：本轮AI消息已收到，但保存聊天未成功。`, '这是聊天保存环节的问题，与前面的生成和自检检测结果分开判断。请保留当前页面，检查酒馆服务与网络，并在确认聊天已保存前避免刷新或关闭页面；无需仅因保存失败重新生成。', [8]);
     }
 
-    pendingRun = null;
-    clearRuntimePrompts();
     renderAll();
 }
 
