@@ -11,7 +11,7 @@ import { createGenerationWatchdog } from './request-lifecycle.mjs';
 const STSC_MODULE = 'sillytavern_self_check';
 const STSC_FOLDER = 'third-party/SillyTavern-Self-Check';
 const STSC_CHAT_META_KEY = 'sillytavern_self_check_latest';
-const STSC_VERSION = '0.4.20';
+const STSC_VERSION = '0.4.21';
 const STSC_DEV_MODULE = 'sillytavern_self_check_dev';
 const STSC_DEV_MIGRATION_BACKUP = 'sillytavern_self_check_before_dev_import';
 const STSC_LOG_LIMIT = 500;
@@ -50,12 +50,12 @@ const STSC_REMOTE_RELEASE_URLS = Object.freeze([
 const STSC_EXTENSION_FOLDER_NAME = 'SillyTavern-Self-Check';
 const STSC_RELEASE_INFO = Object.freeze({
     version: STSC_VERSION,
-    releasedAt: '2026-12-05',
-    title: '修复成功后重复报没有正文',
+    releasedAt: '2026-12-09',
+    title: '消息通知恢复与预设兼容',
     changes: Object.freeze([
-        '修复正文和自检已收到，但聊天保存较慢时5秒后又误报没有正文的问题。',
-        '消息接收与聊天保存分开处理，防止重复事件和旧保存完成时干扰新一轮。',
-        '真实聊天保存异常单独提示，真正空回或未收到消息仍保留检测。',
+        '结束后回查本轮实际回复，消息通知迟到时仍可恢复，不再只凭5秒判定API没有输出。',
+        '自检默认改用聊天深度0 / System，旧默认位置迁移一次，保留自定义注入设置。',
+        '自检提示明确兼容预设原有思考顺序，不修改原预设、隐藏正则或模型思考参数。',
     ]),
 });
 
@@ -114,7 +114,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     generalPresetId: '',
     characterBindings: {},
     injection: {
-        position: 'before',
+        position: 'chat',
         depth: 0,
         role: 'system',
     },
@@ -172,6 +172,7 @@ const DEFAULT_SETTINGS = Object.freeze({
         defaultGeneralCoreV4: false,
         dualApiReliabilityV1: false,
         apiProfilesV1: false,
+        chatDepthInjectionV1: false,
     },
     updateNotice: {
         enabled: true,
@@ -491,6 +492,15 @@ function normalizeSettings() {
     delete settings.appearance.floatingPosition.side;
 
     let settingsMigrated = compactedLegacyLogs;
+    if (!settings.migrations.chatDepthInjectionV1) {
+        // Migrate only the former default; keep custom depth/role/position.
+        const injection = settings.injection;
+        if (injection?.position === 'before' && Number(injection.depth) === 0 && injection.role === 'system') {
+            injection.position = 'chat';
+        }
+        settings.migrations.chatDepthInjectionV1 = true;
+        settingsMigrated = true;
+    }
     if (!settings.migrations.dualApiReliabilityV1) {
         // beta.17：旧版默认 2000 Token 容易在 6～8 题时截断；只迁移旧默认值，保留用户主动设置的其他数值。
         if (Math.round(settings.dualApi.maxTokens) === 2000) settings.dualApi.maxTokens = DEFAULT_MAX_TOKENS;
@@ -2111,7 +2121,9 @@ function buildSinglePrompt(questions) {
     ).join('\n');
     return `
 [本轮输出要求]
-本次回复需要实际输出两部分，顺序为：自检答案 → 正文。
+保留当前模型与预设原有的思考设置和处理流程；本插件不要求跳过已有流程，也不要求新增或展开内部推理。
+如果预设原本要求以可见的thinking等标签开头，仍保留这个开头及原有流程；在其正常闭合后，再输出自检答案 → 正文。没有这类可见标签时，无需为了插件新增它们。
+本次最终回复需要实际输出两部分，顺序为：自检答案 → 正文。
 自检答案是回复中必须提交的最终结果，不能只在内部完成检查后直接输出正文。
 自检区闭合后，继续按当前角色卡、预设和用户要求输出正文、对白、状态栏及原有HTML/XML格式；这些正文格式不替代自检区。
 
@@ -2120,7 +2132,7 @@ function buildSinglePrompt(questions) {
 - answer写本轮具体结论与写作方案，并遵守题目的length要求；不得只写“已注意”“会遵守”。正文应落实这些结论。
 - type="boolean"：answer以“是”或“否”开头，用标点分隔后补充具体说明；type="open"：直接给出具体结论。
 - evidence_required="true"：同一item内必须另写非空evidence，给出可核对的剧情、角色设定或世界观依据，不要只把依据混在answer里。false时不强制evidence。
-- 自检仅提交最终答案，不要求展示内部推理。若原预设已有可见思考区，先按原规则完整闭合，再输出自检与正文；二者均放在think/thinking/reasoning/analysis等思考标签之外。
+- 自检只提交最终结论，不替代预设原有流程；不能把“已在思考中检查”当作已经交付自检答案。自检与正文放在已有think/thinking/reasoning/analysis等标签正常闭合之后，不放进这些标签内部。
 
 本轮问题：
 ${questionXml}
@@ -2130,7 +2142,7 @@ ${questionXml}
 ${answerTemplate}
 </stsc_self_check>
 
-请先完整输出上述自检区，再直接开始正文。自检区内只放item/answer/evidence，不加入说明文字或代码围栏；正文保留原有格式，不套用新的插件标签。
+请在原有流程之后交付完整自检区，再开始正文；不要因为插件要求自检而跳过原有流程，也不要因为已有思考就省略自检区。自检区内只放item/answer/evidence，不加入说明文字或代码围栏；正文保留原有格式，不套用新的插件标签。
 `.trim();
 }
 
@@ -2643,7 +2655,7 @@ function buildDualApiRawInjection(questions, parsed) {
 以下内容是我在生成正文前已经取得的本轮自检结论。接下来必须依据这些结论继续写作，不得忽略、否定或绕过；不要在最终回复中重复、解释或展示自检内容。
 ${partial ? '这里只包含已有答案。未列出的检查尚未完成，缺失的依据也未提供；不能当作全部检查通过，不要凭空补写自检答案或依据。' : ''}
 
-输出边界：本插件不要求新增或展示思维链。若当前接口或预设原本要求可见推理区，必须先完整关闭推理标签；最终可见正文必须位于 <think>、<thinking>、<reasoning>、<analysis> 及同类推理标签之外。
+输出边界：保留模型原有思考设置和预设原有流程，本插件不要求新增或展开内部推理，也不要求跳过已有流程。若预设原本有可见推理标签，保留原有开头与流程，正常闭合后再交付正文；正文放在这些标签之外。
 
 ${content}
 
@@ -2672,7 +2684,8 @@ STSC_EXECUTION_CONTRACT:
   priority: mandatory
   disclosure: forbidden
   output_boundary:
-    require_new_reasoning: false
+    preserve_existing_reasoning_configuration: true
+    preserve_existing_preset_flow: true
     close_visible_reasoning_before_final: true
     final_visible_response_outside_reasoning: true
   rules:
@@ -3229,19 +3242,71 @@ function removeLegacyMessageBadges() {
     $('.stsc-message-badge').remove();
 }
 
-function onGenerationEnded() {
+function runMatchesCurrentChat(run) {
+    const context = ctx();
+    return (!run.chatRef || run.chatRef === context?.chat)
+        && (!run.chatId || run.chatId === getCurrentChatId());
+}
+
+function mainStreamStillRunning() {
+    const stream = ctx()?.streamingProcessor;
+    return Boolean(stream && !skipGenerationType(stream.type) && stream.isFinished === false
+        && stream.isStopped !== true && stream.abortController?.signal?.aborted !== true);
+}
+
+function findEndedRunMessage(run) {
+    const context = ctx();
+    // Recovery needs a start-time snapshot. Never scan arbitrary historical
+    // messages or another chat merely because a global end event was emitted.
+    if (!run.chatRef || !runMatchesCurrentChat(run)) return null;
+    for (let id = run.targetMessageFloor; id < context.chat.length; id++) {
+        const message = context.chat[id];
+        if (!message || message.is_user || message.is_system || !String(message.mes || '').trim()) continue;
+        const baseline = run.targetBaseline;
+        if (baseline && id === run.targetMessageFloor && message.mes === baseline.text
+            && message.gen_started === baseline.genStarted) continue;
+        const started = message.gen_started ? new Date(message.gen_started).getTime() : NaN;
+        if (Number.isFinite(started) && started < run.startedAt - 1000) continue;
+        return id;
+    }
+    return null;
+}
+
+async function checkEndedRun(run, finalCheck = false) {
+    if (pendingRun !== run) return;
+    if (!runMatchesCurrentChat(run)) { pendingRun = null; return; }
+    if (!normalizeSettings()?.enabled) { pendingRun = null; clearRuntimePrompts(); return; }
+    if (dualApiBusy || internalQuietActive || mainStreamStillRunning()) { run.endCheckScheduled = false; return; }
     clearRuntimePrompts();
-    const endedRun = pendingRun;
-    if (!endedRun) return;
-    // 极端情况下没有收到最终消息事件，避免运行状态永久残留。
-    setTimeout(() => {
-        if (pendingRun === endedRun && !dualApiBusy && Date.now() - pendingRun.startedAt > 4500) {
-            const character = runtimeCharacterLabel({ characterName: pendingRun.characterName || '' });
-            const mode = pendingRun.mode === 'dual_api' ? '双API' : '单API';
-            addRuntimeLog('error', '本轮结果', `${character}：本轮生成已经结束，但插件没有收到可保存的AI正文。`, `本轮原本使用${mode}模式。请重新生成；如果连续发生，请检查主API连接和酒馆控制台。`);
-            pendingRun = null;
+    const messageId = findEndedRunMessage(run);
+    if (messageId !== null) {
+        try {
+            await handleMessageReceived(messageId);
+        } catch (error) {
+            console.warn('[STSC] 回查已结束消息时处理失败：', error);
+            addRuntimeLog('warning', '本轮结果', '已找到本轮AI消息，但插件处理结果时出现异常。', '请保留现有正文并检查酒馆控制台；这不等于AI没有输出，不会自动重新请求API。', [8]);
         }
-    }, 5000);
+        return;
+    }
+    if (!finalCheck) {
+        setTimeout(() => void checkEndedRun(run, true), 30000);
+        return;
+    }
+    if (run.endNoticeLogged) return;
+    run.endNoticeLogged = true;
+    const character = runtimeCharacterLabel({ characterName: run.characterName || '' });
+    const mode = run.mode === 'dual_api' ? '双API' : '单API';
+    addRuntimeLog('warning', '本轮结果', `${character}：生成结束后暂未收到本轮AI消息通知，也未找到可确认的本轮回复。`, `本轮使用${mode}模式，结果尚未确认，不等于API没有输出。已保留迟到通知的接收机会；若聊天中已有正文，不要仅凭此提示反复重生成。若确实没有新正文，请检查主API和酒馆控制台。`, [8]);
+    // Keep the same run eligible for a genuinely late notification. A new
+    // generation/stop replaces it; this timeout must not destroy valid results.
+}
+
+function onGenerationEnded() {
+    const run = pendingRun;
+    if (!run) { if (!dualApiBusy) clearRuntimePrompts(); return; }
+    if (dualApiBusy || run.endCheckScheduled || run.endNoticeLogged) return;
+    run.endCheckScheduled = true;
+    setTimeout(() => void checkEndedRun(run), 5000);
 }
 
 function onGenerationStopped() {
@@ -3294,6 +3359,11 @@ globalThis.sillyTavernSelfCheckInterceptor = async function (_chat, _contextSize
         dualParsed: null,
         previousReview: null,
         targetMessageFloor,
+        chatRef: context.chat,
+        chatId: getCurrentChatId(),
+        targetBaseline: lastMessage && !lastMessage.is_user && !lastMessage.is_system ? {
+            text: lastMessage.mes, genStarted: lastMessage.gen_started,
+        } : null,
     };
 
     if (settings.mode === 'dual_api') {
@@ -4408,12 +4478,12 @@ function renderSettingsTab() {
 
         <div class="stsc-section">
             <div class="stsc-section-title">自检与快捷指令默认注入位置</div>
-            <div class="stsc-muted">默认使用“系统最前”，优先级最高；只有熟悉提示词结构时才建议调整。</div>
+            <div class="stsc-muted">默认使用“聊天深度0 / System”，使自检要求靠近本轮回复，也兼容没有主提示词槽位的预设。旧版默认“系统最前 / 0 / System”会迁移一次，自定义位置保留；可手动改回，但相对位置依赖预设的主提示词槽位。此设置不改变模型的思考参数。</div>
             <div class="stsc-grid-3" style="margin-top:10px">
                 <div class="stsc-field"><label>位置</label><select id="stsc_injection_position" class="text_pole">
-                    <option value="before" ${settings.injection.position === 'before' ? 'selected' : ''}>系统最前（默认）</option>
+                    <option value="before" ${settings.injection.position === 'before' ? 'selected' : ''}>系统最前</option>
                     <option value="prompt" ${settings.injection.position === 'prompt' ? 'selected' : ''}>主提示词内</option>
-                    <option value="chat" ${settings.injection.position === 'chat' ? 'selected' : ''}>聊天深度</option>
+                    <option value="chat" ${settings.injection.position === 'chat' ? 'selected' : ''}>聊天深度（推荐）</option>
                 </select></div>
                 <div class="stsc-field"><label>深度（0～20）</label><input id="stsc_injection_depth" class="text_pole" type="number" min="0" max="20" value="${settings.injection.depth}"></div>
                 <div class="stsc-field"><label>角色</label><select id="stsc_injection_role" class="text_pole">

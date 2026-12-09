@@ -469,7 +469,7 @@ test('single API prompt asks for visible final answers before unchanged story fo
     const app = promptSourceApp();
     const prompt = app.run('buildSinglePrompt(questions)');
     for (const rule of ['自检答案 → 正文', '不能只在内部完成检查后直接输出正文',
-        '正文应落实这些结论', '不要求展示内部推理', '先按原规则完整闭合',
+        '正文应落实这些结论', '不要求跳过已有流程', '正常闭合',
         'think/thinking/reasoning/analysis', '正文保留原有格式', '不加入说明文字或代码围栏']) {
         assert.ok(prompt.includes(rule), rule);
     }
@@ -545,7 +545,7 @@ test('single answer template stays compatible with existing parser and preserves
     assert.equal(app.run('singleParsed.answers[0].source'), app.run('questions[0].source'));
 });
 
-test('optimized single and fallback injection keep saved position/role, one prompt and no added API calls', async () => {
+test('single and fallback injection migrate the old default, preserve custom role/depth and add no API calls', async () => {
     for (const mode of ['single', 'dual_api']) for (const customPosition of [false, true]) {
         const app = promptSourceApp();
         app.run(`editDraft.mode=${JSON.stringify(mode)};
@@ -558,7 +558,7 @@ test('optimized single and fallback injection keep saved position/role, one prom
         assert.equal(app.run('secondaryCalls'), mode === 'dual_api' ? 1 : 0);
         assert.equal(app.run('captured.filter(args=>args[0]==="stsc_main" && args[1]).length'), 1);
         assert.equal(app.run('captured.find(args=>args[0]==="stsc_main" && args[1])[1]'), app.run('buildSinglePrompt(questions)'));
-        assert.equal(app.run('captured.find(args=>args[0]==="stsc_main" && args[1])[2]'), customPosition ? 1 : 2);
+        assert.equal(app.run('captured.find(args=>args[0]==="stsc_main" && args[1])[2]'), 1);
         assert.equal(app.run('captured.find(args=>args[0]==="stsc_main" && args[1])[3]'), customPosition ? 3 : 0);
         assert.equal(app.run('captured.find(args=>args[0]==="stsc_main" && args[1])[5]'), customPosition ? 1 : 0);
         assert.equal(app.requestBodies.length, 0);
@@ -1003,10 +1003,10 @@ test('empty floating instructions stay disabled and instruction names remain esc
     assert.equal(app.run("setInstructionActivation('empty', 'always')"), false);
 });
 
-test('version/identity are formal v0.4.20; release metadata and UI stay in sync', () => {
+test('version/identity are formal v0.4.21; release metadata and UI stay in sync', () => {
     const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url)));
     const release = JSON.parse(readFileSync(new URL('../version.json', import.meta.url)));
-    assert.equal(manifest.version, '0.4.20');
+    assert.equal(manifest.version, '0.4.21');
     assert.equal(release.version, manifest.version);
     assert.equal(manifest.homePage, 'https://github.com/chenxyeah/SillyTavern-Self-Check');
     const app = plugin();
@@ -2371,13 +2371,17 @@ test('previous generation delayed end check cannot clear a newer run', () => {
     assert.equal(app.run('pendingRun === nextRun'), true);
 });
 
-test('same ended generation still clears its abandoned result after delay', () => {
+test('missing notification is reported as unconfirmed only after a grace period and remains receivable', async () => {
     const app = plugin();
     const timers = [];
     app.scope.setTimeout = fn => { timers.push(fn); return timers.length; };
-    app.run(`clearRuntimePrompts=()=>{}; addRuntimeLog=()=>{}; pendingRun={startedAt:Date.now()-10000}; onGenerationEnded();`);
-    timers.shift()();
-    assert.equal(app.run('pendingRun'), null);
+    app.run(`clearRuntimePrompts=()=>{}; recorded=[];addRuntimeLog=(...args)=>recorded.push(args); pendingRun={startedAt:Date.now()-10000}; onGenerationEnded();`);
+    timers.shift()(); await tick();
+    assert.equal(app.run('recorded.length'),0);
+    timers.shift()(); await tick();
+    assert.equal(app.run('recorded.length'),1);
+    assert.equal(app.run('recorded[0][0]'),'warning');
+    assert.ok(app.run('pendingRun'));
 });
 
 function messageLifecycleApp() {
@@ -2393,6 +2397,169 @@ function messageLifecycleApp() {
         originalRun={mode:'single',questions:testQuestions,targetMessageFloor:0,startedAt:Date.now()-10000}; pendingRun=originalRun;`);
     return {...app,check,timers,fireEndChecks(){for(const timer of timers.splice(0))timer.fn()}};
 }
+
+async function endedRunApp(mode='single', initial=[]) {
+    const app=partialDualApp({retry:false});
+    const timers=[];
+    let nextTimer=0;
+    app.st.chatId='FIXTURE_CHAT'; app.st.chat=initial;
+    app.scope.setTimeout=(fn,delay)=>{const id=++nextTimer;timers.push({id,fn,delay});return id};
+    app.scope.clearTimeout=id=>{const index=timers.findIndex(timer=>timer.id===id);if(index>=0)timers.splice(index,1)};
+    app.st.saveChat=async()=>{};
+    const check='<stsc_self_check>'+[1,2,3,4].map(n=>`<item id="q${n}"><answer>NEW_ANSWER_${n}</answer><evidence>NEW_BASIS</evidence></item>`).join('')+'</stsc_self_check>';
+    app.scope.fetch=async()=>responseText(check);
+    app.scope.testMode=mode;app.run('testSettings.mode=testMode');
+    await app.start();
+    app.run('originalRun=pendingRun');
+    return {...app,timers,check,
+        pushReply(body='NEW_BODY'){
+            const text=(mode==='single'?check:'')+'<content>'+body+'</content>';
+            const message={is_user:false,mes:text,gen_started:new Date().toISOString()};
+            app.st.chat.push(message);return app.st.chat.length-1;
+        },
+        async fire(){const list=timers.splice(0);for(const timer of list){timer.fn();await tick()}},
+    };
+}
+
+test('end check recovers an already present current reply before a delayed listener reaches the plugin', async () => {
+    for(const mode of ['single','dual_api']){
+        const app=await endedRunApp(mode,[{is_user:true,mes:'FIXTURE_USER'}]);
+        app.pushReply(); app.run('onGenerationEnded()');
+        assert.equal(app.timers[0].delay,5000);
+        await app.fire();
+        assert.equal(app.run('pendingRun'),null);
+        assert.equal(app.run('getLatestResult().answeredCount'),4);
+        assert.equal(app.run('getLatestResult().mode'),mode);
+        assert.equal(app.st.chat[1].mes,'<content>NEW_BODY</content>');
+        await app.run('handleMessageReceived(1)');
+        assert.equal(app.run('testSettings.logs.length'),1);
+        assert.equal(app.run('testSettings.logs[0].level'),'info');
+    }
+});
+
+test('a notification arriving after the grace notice still saves the real result without a duplicate failure', async () => {
+    const app=await endedRunApp('single',[{is_user:true,mes:'FIXTURE_USER'}]);
+    app.run('onGenerationEnded();onGenerationEnded()');
+    assert.equal(app.timers.length,1);
+    await app.fire(); assert.equal(app.timers[0].delay,30000);
+    await app.fire();
+    assert.equal(app.run('pendingRun===originalRun'),true);
+    assert.equal(app.run('testSettings.logs.length'),1);
+    assert.equal(app.run('testSettings.logs[0].level'),'warning');
+    app.run('onGenerationEnded()'); assert.equal(app.timers.length,0);
+    app.pushReply();await app.run('handleMessageReceived(1)');
+    assert.equal(app.run('getLatestResult().answeredCount'),4);
+    assert.equal(app.run('pendingRun'),null);
+    assert.ok(!app.run('testSettings.logs').some(log=>log.level==='error'));
+});
+
+test('recovery never consumes an unchanged old AI reply during regeneration', async () => {
+    const previous={is_user:false,mes:'OLD_HISTORY_NOT_A_NEW_REPLY'};
+    const app=await endedRunApp('single',[previous]);
+    app.run('onGenerationEnded()'); await app.fire();
+    assert.equal(app.run('getLatestResult()'),null);
+    assert.equal(previous.mes,'OLD_HISTORY_NOT_A_NEW_REPLY');
+    previous.mes=app.check+'<content>REGENERATED_BODY</content>';
+    previous.gen_started=new Date().toISOString();
+    await app.fire();
+    assert.equal(app.run('getLatestResult().answeredCount'),4);
+    assert.equal(previous.mes,'<content>REGENERATED_BODY</content>');
+    assert.ok(!JSON.stringify(app.st.chatMetadata).includes('OLD_HISTORY_NOT_A_NEW_REPLY'));
+});
+
+test('recovery rejects previous-generation timestamps even if a script changed the old text', async () => {
+    const previous={is_user:false,mes:'OLD_BODY',gen_started:'2000-01-01T00:00:00Z'};
+    const app=await endedRunApp('single',[previous]);
+    previous.mes='OTHER_SCRIPT_EDIT_OF_OLD_BODY';
+    app.run('onGenerationEnded()'); await app.fire(); await app.fire();
+    assert.equal(app.run('getLatestResult()'),null);
+    assert.equal(previous.mes,'OTHER_SCRIPT_EDIT_OF_OLD_BODY');
+});
+
+test('replacing an old message object with an identical clone does not make it a new reply', async () => {
+    const app=await endedRunApp('single',[{is_user:false,mes:'UNCHANGED_OLD_REPLY'}]);
+    app.st.chat[0]={...app.st.chat[0],swipe_id:4,gen_finished:'2099-01-01T00:00:00Z'};
+    app.run('onGenerationEnded()'); await app.fire(); await app.fire();
+    assert.equal(app.run('getLatestResult()'),null);
+    assert.equal(app.st.chat[0].mes,'UNCHANGED_OLD_REPLY');
+});
+
+test('disabling the plugin while waiting for a notification prevents recovery or warning logs', async () => {
+    const app=await endedRunApp('single',[{is_user:true,mes:'FIXTURE_USER'}]);
+    app.pushReply(); app.run('onGenerationEnded();testSettings.enabled=false');
+    await app.fire();
+    assert.equal(app.run('pendingRun'),null); assert.equal(app.run('getLatestResult()'),null);
+    assert.equal(app.run('testSettings.logs.length'),0);
+    assert.ok(app.st.chat[1].mes.includes('<stsc_self_check>'));
+});
+
+test('recovery never scans a different chat or overwrites a newly started run', async () => {
+    for(const changed of ['chat','run']){
+        const app=await endedRunApp('single',[{is_user:true,mes:'FIXTURE_USER'}]);
+        app.run('onGenerationEnded()');
+        if(changed==='chat'){
+            app.st.chatId='OTHER_CHAT'; app.st.chat=[{is_user:false,mes:'OTHER_CHAT_GREETING'}];
+        }else{
+            app.run('nextRun={startedAt:Date.now(),mode:"single"};pendingRun=nextRun');
+        }
+        const promptCount=app.prompts.length;
+        await app.fire();
+        assert.equal(app.run('getLatestResult()'),null);
+        assert.equal(app.prompts.length,promptCount);
+        if(changed==='chat')assert.equal(app.st.chat[0].mes,'OTHER_CHAT_GREETING');
+        else assert.equal(app.run('pendingRun===nextRun'),true);
+    }
+});
+
+test('quiet end signals during secondary work or a still-running main stream do not clear live prompts', async () => {
+    const app=await endedRunApp('single',[{is_user:true,mes:'FIXTURE_USER'}]);
+    app.run('dualApiBusy=true;onGenerationEnded()');
+    assert.equal(app.timers.length,0);
+    app.run('dualApiBusy=false');
+    app.st.streamingProcessor={type:'normal',isFinished:false,isStopped:false};
+    app.run('onGenerationEnded()');const count=app.prompts.length;
+    await app.fire();
+    assert.equal(app.prompts.length,count);assert.equal(app.run('pendingRun===originalRun'),true);
+    app.st.streamingProcessor.isFinished=true;app.pushReply();
+    app.run('onGenerationEnded()'); await app.fire();
+    assert.equal(app.run('pendingRun'),null);assert.equal(app.run('getLatestResult().answeredCount'),4);
+});
+
+test('default injection migrates once to chat depth zero while preserving later explicit choices', () => {
+    const app=plugin();
+    app.run(`ctx().extensionSettings[STSC_MODULE]=clone(DEFAULT_SETTINGS);
+        ctx().extensionSettings[STSC_MODULE].injection={position:'before',depth:0,role:'system'};
+        normalizeSettings();`);
+    assert.equal(app.run('normalizeSettings().injection.position'),'chat');
+    assert.equal(app.run('normalizeSettings().injection.depth'),0);
+    app.run("normalizeSettings().injection.position='before'");
+    assert.equal(app.run('normalizeSettings().injection.position'),'before');
+    for(const value of [{position:'before',depth:3,role:'system'},{position:'before',depth:0,role:'user'},{position:'prompt',depth:0,role:'system'},{position:'chat',depth:4,role:'assistant'}]){
+        app.scope.customInjection=value;
+        app.run('ctx().extensionSettings[STSC_MODULE]=clone(DEFAULT_SETTINGS);ctx().extensionSettings[STSC_MODULE].injection=clone(customInjection)');
+        assert.deepEqual(JSON.parse(app.run('JSON.stringify(normalizeSettings().injection)')),value);
+    }
+});
+
+test('single and strong prompts preserve existing thinking flow without changing native model settings', async () => {
+    for(const hasMain of [false,true]){
+        const app=partialDualApp();
+        app.run('testSettings.mode="single"');
+        app.st.chatCompletionSettings={show_thoughts:true,reasoning_effort:'max',use_sysprompt:false,
+            prompts:[{identifier:'main',content:'EXISTING_PRESET_RULES'}],
+            prompt_order:[{character_id:100001,order:hasMain?[{identifier:'main',enabled:true}]:[]}]};
+        const original=JSON.stringify(app.st.chatCompletionSettings);
+        await app.start();
+        const injected=app.prompts.find(row=>row.key==='stsc_main'&&row.text)?.text;
+        assert.ok(injected.includes('保留当前模型与预设原有的思考设置'));
+        assert.ok(injected.includes('仍保留这个开头及原有流程'));
+        assert.equal(JSON.stringify(app.st.chatCompletionSettings),original);
+        assert.equal(app.run('testSettings.injection.position'),'chat');
+        const strong=app.run('buildDualApiContractInjection(testQuestions,parseModelOutput('+JSON.stringify(partialCheck)+',testQuestions))');
+        assert.ok(strong.includes('preserve_existing_reasoning_configuration: true'));
+        assert.ok(!strong.includes('require_new_reasoning: false'));
+    }
+});
 
 test('slow chat saving cannot turn a completed 20/20 result into a missing-body failure five seconds later', async () => {
     const app=messageLifecycleApp();
@@ -2519,10 +2686,10 @@ test('irrelevant received events do not suppress detection of a genuinely missin
         if(kind==='older-message')app.run('pendingRun.targetMessageFloor=1');
         await app.run('handleMessageReceived(0)');
         assert.equal(app.run('pendingRun===originalRun'),true);
-        app.run('onGenerationEnded()'); app.fireEndChecks();
+        app.run('onGenerationEnded()'); app.fireEndChecks(); await tick(); app.fireEndChecks(); await tick();
         const logs=app.run('testSettings.logs');
-        assert.equal(logs.length,1); assert.equal(logs[0].level,'error');
-        assert.ok(logs[0].message.includes('没有收到可保存的AI正文'));
+        assert.equal(logs.length,1); assert.equal(logs[0].level,'warning');
+        assert.ok(logs[0].message.includes('未收到本轮AI消息通知'));
     }
 });
 

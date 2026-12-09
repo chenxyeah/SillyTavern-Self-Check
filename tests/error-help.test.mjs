@@ -85,6 +85,7 @@ test('update errors map to update help rather than API authentication/network he
 test('API log links retain the cause plus fallback/stop outcome without inventing uniqueness', () => {
     assert.deepEqual(getLogHelpIds({level:'warning',stage:'聊天保存',message:'本轮AI消息已收到，但保存聊天未成功。',helpIds:[8]}),[8]);
     assert.deepEqual(searchErrorHelp('保存聊天未成功').map(item=>item.id),[8]);
+    assert.deepEqual(searchErrorHelp('结果尚未确认').map(item=>item.id),[8]);
     assert.ok(COMMON_ERROR_HELP[7].action.includes('不要盲目重新生成'));
     assert.deepEqual(getLogHelpIds({level:'warning',stage:'自检API',message:'自检API已超时',handling:'插件已经自动改用单API继续生成'}),[23,34]);
     assert.deepEqual(getLogHelpIds({level:'error',stage:'自检API',message:'密钥无效',handling:'当前设置要求双API失败时停止，因此本轮生成已经停止。'}),[17,35]);
