@@ -11,7 +11,7 @@ import { createGenerationWatchdog } from './request-lifecycle.mjs';
 const STSC_MODULE = 'sillytavern_self_check';
 const STSC_FOLDER = 'third-party/SillyTavern-Self-Check';
 const STSC_CHAT_META_KEY = 'sillytavern_self_check_latest';
-const STSC_VERSION = '0.4.22';
+const STSC_VERSION = '0.4.23';
 const STSC_DEV_MODULE = 'sillytavern_self_check_dev';
 const STSC_DEV_MIGRATION_BACKUP = 'sillytavern_self_check_before_dev_import';
 const STSC_LOG_LIMIT = 500;
@@ -51,14 +51,12 @@ const STSC_EXTENSION_FOLDER_NAME = 'SillyTavern-Self-Check';
 const STSC_RELEASE_INFO = Object.freeze({
     version: STSC_VERSION,
     releasedAt: '2026-12-28',
-    title: '全新界面与五套日夜配色',
+    title: '手机首页单列与快捷指令滑动开关',
     // 旧版会把 changes 的前两条拼进弹窗，详情单独放在 notes 中。
     changes: Object.freeze([]),
     notes: Object.freeze([
-        '整理管理器布局，使用说明收进小问号，点击即可查看。',
-        '在「界面显示」选择晴空蓝、樱雾粉、青磁绿、木藤紫或奶杏金，每套均可切换日间和夜间。',
-        '星月悬浮按钮跟随插件配色，自检答案按题展开。手机端收紧顶栏和导航，未保存提醒改为居中小窗。',
-        '更新通知只显示一句话，点击仍可查看详情。',
+        '手机上「当前生效内容」改为单列，当前角色、生成模式、自检预设、参考资料各占一行，电脑端保留双列。',
+        '快捷指令右侧改为小滑块，左关右开。展开指令可选“临时一轮”，修改后点击顶部“保存更改”。',
     ]),
 });
 
@@ -4233,7 +4231,7 @@ function renderReferencesTab() {
 function renderTemporaryTab() {
     const settings = getUiSettings();
     const instructions = settings.temporaryInstructions.length
-        ? settings.temporaryInstructions.map(instruction => {
+        ? settings.temporaryInstructions.map((instruction, index) => {
             const expanded = expandedInstructionIds.has(instruction.id);
             const mode = instructionActivationMode(instruction.id, settings);
             const preview = String(instruction.content || '').trim() || '尚未填写指令内容';
@@ -4242,17 +4240,22 @@ function renderTemporaryTab() {
                 <div class="stsc-temp-summary stsc-collapsible-summary">
                     <button class="stsc-collapse-button" type="button" data-action="toggle-temp-collapse" aria-expanded="${expanded ? 'true' : 'false'}">
                         <span class="stsc-collapse-chevron" aria-hidden="true">${expanded ? '▾' : '▸'}</span>
-                        <span class="stsc-temp-summary-text"><b>${escapeHtml(instruction.name)}</b><span>${escapeHtml(preview)}</span></span>
+                        <span class="stsc-temp-summary-text"><b id="stsc_instruction_name_${index}">${escapeHtml(instruction.name)}</b><span>${escapeHtml(preview)}</span></span>
                     </button>
-                    <select class="text_pole stsc-manager-instruction-mode stsc-instruction-mode-${mode}" data-manager-instruction-mode aria-label="${escapeHtml(instruction.name)}的启用方式（保存后生效）" title="保存更改后生效">
-                        <option value="off" ${mode === 'off' ? 'selected' : ''}>关闭</option>
-                        <option value="once" ${mode === 'once' ? 'selected' : ''}>临时一轮</option>
-                        <option value="always" ${mode === 'always' ? 'selected' : ''}>常开</option>
-                    </select>
+                    <button type="button" class="stsc-instruction-switch" role="switch" data-manager-instruction-switch
+                        aria-labelledby="stsc_instruction_name_${index}" aria-checked="${mode !== 'off'}" data-activation="${mode}"
+                        title="${instructionActivationLabel(mode)}（保存后生效）"></button>
                 </div>
                 <div class="stsc-temp-body stsc-collapsible-body">
+                    <label class="stsc-instruction-setting">启用方式
+                        <select class="text_pole stsc-manager-instruction-mode stsc-instruction-mode-${mode}" data-manager-instruction-mode aria-label="${escapeHtml(instruction.name)}的启用方式（保存后生效）" title="保存更改后生效">
+                            <option value="off" ${mode === 'off' ? 'selected' : ''}>关闭</option>
+                            <option value="once" ${mode === 'once' ? 'selected' : ''}>临时一轮</option>
+                            <option value="always" ${mode === 'always' ? 'selected' : ''}>常开</option>
+                        </select>
+                    </label>
                     <div class="stsc-field"><label>指令名称</label><input class="text_pole" data-temp-field="name" type="text" value="${escapeHtml(instruction.name)}"></div>
-                    <div class="stsc-field" style="margin-top:8px"><div class="stsc-help-label-row"><label>发送给 AI 的指令内容</label> ${uiHelp("发送给 AI 的指令内容", `<p>可在本条右侧直接选择关闭、临时一轮或常开，点击顶部“保存更改”后生效。临时一轮在下一次生成开始后自动关闭；常开持续用于之后的生成，不改变已经开始的本轮请求。</p>`)}</div><textarea class="text_pole stsc-textarea" data-temp-field="content">${escapeHtml(instruction.content)}</textarea></div>
+                    <div class="stsc-field" style="margin-top:8px"><div class="stsc-help-label-row"><label>发送给 AI 的指令内容</label> ${uiHelp("发送给 AI 的指令内容", `<p>右侧滑块可关闭或常开，展开后可选“临时一轮”。点击顶部“保存更改”后生效。临时一轮在下一次生成开始后自动关闭；常开持续用于之后的生成，不改变已经开始的本轮请求。</p>`)}</div><textarea class="text_pole stsc-textarea" data-temp-field="content">${escapeHtml(instruction.content)}</textarea></div>
 
                     <div class="stsc-card-actions stsc-collapsible-actions">
                         <button class="menu_button stsc-small-button stsc-danger-button stsc-icon-action" type="button" data-action="delete-temp" title="删除指令" aria-label="删除指令">${actionIcon('trash')}<span class="stsc-action-label">删除指令</span></button>
@@ -4264,7 +4267,7 @@ function renderTemporaryTab() {
 
     $('#stsc_tab_temporary').html(`
         <div class="stsc-section">
-            <div class="stsc-section-title">快捷指令库 ${uiHelp("快捷指令库", `<p>直接在每条指令右侧选择关闭、临时一轮或常开，无需打开悬浮窗；修改后点击顶部“保存更改”。悬浮窗仍可快捷切换并立即保存状态。点击横条展开编辑内容。</p>`)}</div>
+            <div class="stsc-section-title">快捷指令库 ${uiHelp("快捷指令库", `<p>点右侧滑块：左关、右常开，无需打开悬浮窗。点指令名称展开，可选“临时一轮”（金色滑块标有 1），下一次生成开始后自动关闭。修改后点击顶部“保存更改”。悬浮窗中的切换仍会立即保存。</p>`)}</div>
 
             <div class="stsc-toolbar" style="margin-top:9px">
                 <button class="menu_button" data-action="add-temp">＋ 新建快捷指令</button>
@@ -6019,13 +6022,26 @@ function bindUiEvents() {
         renderManagerSubtitle();
     });
 
+    $('#stsc_manager_overlay').on('click', '[data-manager-instruction-switch]', function () {
+        const $card = $(this).closest('[data-temp-id]');
+        const mode = instructionActivationMode($card.data('temp-id'));
+        $card.find('[data-manager-instruction-mode]').val(mode === 'off' ? 'always' : 'off').trigger('change');
+    });
+
     $('#stsc_manager_overlay').on('change', '[data-manager-instruction-mode]', function () {
-        const id = $(this).closest('[data-temp-id]').data('temp-id');
-        const previous = instructionActivationMode(id, getUiSettings());
-        if (!setDraftInstructionActivation(id, this.value)) this.value = previous;
-        const mode = instructionActivationMode(id, getUiSettings());
+        const $card = $(this).closest('[data-temp-id]');
+        const id = $card.data('temp-id');
+        setDraftInstructionActivation(id, this.value);
+        // Reflect the actual draft, including rejected attempts to enable empty instructions.
+        const mode = instructionActivationMode(id);
+        this.value = mode;
         $(this).removeClass('stsc-instruction-mode-off stsc-instruction-mode-once stsc-instruction-mode-always')
             .addClass(`stsc-instruction-mode-${mode}`);
+        $card.find('[data-manager-instruction-switch]').attr({
+            'aria-checked': String(mode !== 'off'),
+            'data-activation': mode,
+            title: `${instructionActivationLabel(mode)}（保存后生效）`,
+        });
     });
 
     $('#stsc_manager_overlay').on('input change', '[data-temp-field]', function () {

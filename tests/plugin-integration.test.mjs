@@ -862,19 +862,33 @@ function instructionApp() {
     return app;
 }
 
-test('manager has directly usable off/once/always selector even when instruction cards are collapsed', () => {
+test('collapsed instructions show a compact switch with a full mode picker inside the editor', () => {
     const app = instructionApp();
     app.run('renderTemporaryTab()');
     const markup=app.html['#stsc_tab_temporary'];
     assert.equal((markup.match(/data-manager-instruction-mode/g)||[]).length,3);
     assert.ok(markup.includes('is-collapsed'));
     for(const mode of ['off','once','always']) assert.ok(markup.includes('value="'+mode+'"'));
-    assert.ok(markup.indexOf('data-manager-instruction-mode')<markup.indexOf('stsc-temp-body'));
+    assert.equal((markup.match(/role="switch" data-manager-instruction-switch/g)||[]).length,3);
+    assert.ok(markup.indexOf('data-manager-instruction-switch')<markup.indexOf('stsc-temp-body'));
+    assert.ok(markup.indexOf('data-manager-instruction-mode')>markup.indexOf('stsc-temp-body'));
+    assert.equal((markup.match(/aria-checked="false" data-activation="off"/g)||[]).length,3);
     assert.ok(markup.includes('保存后生效'));
     assert.ok(markup.includes('无需打开悬浮窗'));
     assert.ok(markup.includes('&lt;img onerror=x&gt;'));
     assert.ok(!markup.includes('<img'));
     assert.equal(app.requestBodies.length,0);
+});
+
+test('manager switches distinguish saved one-shot, persistent and inactive instructions', () => {
+    const app = instructionApp();
+    app.managerInstruction('a', 'once');
+    app.managerInstruction('b', 'always');
+    app.run('applyTheme=renderAll=refreshPluginUpdateNotice=()=>{};commitEditDraft({notify:false});beginEditSession();renderTemporaryTab()');
+    const switches = () => [...app.html['#stsc_tab_temporary'].matchAll(/aria-checked="(true|false)" data-activation="(off|once|always)"/g)].map(m => m.slice(1));
+    assert.deepEqual(switches(), [['true','once'], ['true','always'], ['false','off']]);
+    app.run('getSelectedTemporaryInstructions({consume:true});renderTemporaryTab()');
+    assert.deepEqual(switches(), [['false','off'], ['true','always'], ['false','off']]);
 });
 
 test('manager activation stays in draft, saves/reopens and never enables floating button or overwrites other content', () => {
@@ -1003,10 +1017,10 @@ test('empty floating instructions stay disabled and instruction names remain esc
     assert.equal(app.run("setInstructionActivation('empty', 'always')"), false);
 });
 
-test('version/identity are formal v0.4.22; release metadata and UI stay in sync', () => {
+test('version/identity are formal v0.4.23; release metadata and UI stay in sync', () => {
     const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url)));
     const release = JSON.parse(readFileSync(new URL('../version.json', import.meta.url)));
-    assert.equal(manifest.version, '0.4.22');
+    assert.equal(manifest.version, '0.4.23');
     assert.equal(release.version, manifest.version);
     assert.equal(manifest.homePage, 'https://github.com/chenxyeah/SillyTavern-Self-Check');
     const app = plugin();
@@ -1437,7 +1451,8 @@ test('update toast is one sentence, stays clickable, and never includes release 
 test('version page reads new and legacy notes while older toasts get no change list', async () => {
     const app = updateNoticeApp();
     assert.equal(app.run('STSC_RELEASE_INFO.changes.length'), 0);
-    assert.match(app.run('releaseChangesHtml(STSC_RELEASE_INFO)'), /晴空蓝/);
+    assert.ok(app.run('STSC_RELEASE_INFO.notes.length > 0'));
+    assert.ok(app.run('STSC_RELEASE_INFO.notes.every(note => releaseChangesHtml(STSC_RELEASE_INFO).includes(escapeHtml(note)))'));
     for (const field of ['notes', 'changes']) {
         app.scope.remote = { version: '9.0.0', [field]: ['<new>', null, ' ', 1] };
         app.run('fetchRemoteJsonFromMirrors = async () => remote;');

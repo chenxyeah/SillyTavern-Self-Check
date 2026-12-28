@@ -2005,10 +2005,62 @@ body.stsc-modal-open {
   margin-top: 10px;
 }
 
-.stsc-temp-summary .stsc-status-pill {
-  flex: 0 0 auto;
-  padding: 3px 7px;
-  font-size: 0.78rem;
+/* Small track, full-size touch target. The button never toggles the editor. */
+#stsc_manager_overlay .stsc-instruction-switch {
+  appearance: none;
+  position: relative;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: -4px 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.stsc-instruction-switch::before,
+.stsc-instruction-switch::after {
+  content: "";
+  position: absolute;
+  border-radius: 999px;
+}
+.stsc-instruction-switch::before {
+  inset: 11px 3px;
+  background: color-mix(in srgb, var(--stsc-muted-text) 48%, var(--stsc-panel));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%);
+}
+.stsc-instruction-switch::after {
+  top: 14px;
+  left: 6px;
+  width: 16px;
+  height: 16px;
+  background: white;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 22%);
+}
+.stsc-instruction-switch[aria-checked="true"]::before { background: var(--stsc-accent); }
+.stsc-instruction-switch[aria-checked="true"]::after { transform: translateX(16px); }
+.stsc-instruction-switch[data-activation="once"]::before {
+  content: "1";
+  background: #bd7409;
+  color: white;
+  font: 700 12px/22px system-ui, sans-serif;
+  text-align: left;
+  text-indent: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stsc-instruction-switch::before { transition: background-color .16s ease; }
+  .stsc-instruction-switch::after { transition: transform .16s ease; }
+}
+#stsc_manager_overlay .stsc-instruction-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 13px;
 }
 
 #stsc_manager_overlay .stsc-manager-instruction-mode {
@@ -3305,9 +3357,13 @@ body.stsc-modal-open {
   #stsc_manager_overlay .stsc-grid-2,
   #stsc_manager_overlay .stsc-grid-3,
   #stsc_manager_overlay .stsc-grid-4 { gap: 12px; grid-template-columns: minmax(0, 1fr); }
-  .stsc-overview-grid > div { padding: 12px 10px; }
-  .stsc-overview-grid dt { gap: 5px; font-size: 12px; }
+  #stsc_manager_overlay .stsc-overview-grid { grid-template-columns: minmax(0, 1fr); }
+  .stsc-overview-grid > div { padding: 10px 12px; }
+  .stsc-overview-grid > div:nth-child(even) { border-inline-start: 0; }
+  .stsc-overview-grid > div + div { border-top: 1px solid var(--stsc-hairline); }
+  .stsc-overview-grid dt { gap: 5px; font-size: 12px; margin-bottom: 3px; }
   .stsc-overview-grid dd { margin-left: 0; font-size: 13px; }
+  .stsc-overview-grid > div:nth-child(2) dd { word-break: keep-all; text-wrap: balance; }
   #stsc_manager_overlay .stsc-toolbar > .menu_button { min-width: 0 !important; }
   #stsc_manager_overlay .stsc-reference-action-toolbar { display: grid; grid-template-columns: 1fr 1fr; }
   #stsc_manager_overlay .stsc-reference-action-toolbar > button { width: 100% !important; min-width: 0 !important; justify-content: center; }
@@ -3324,7 +3380,7 @@ body.stsc-modal-open {
 
 @media (max-width: 360px) {
   #stsc_manager_overlay .stsc-reference-summary { gap: 4px; padding-inline: 6px; }
-  #stsc_manager_overlay .stsc-manager-instruction-mode { flex-basis: 90px; width: 90px; }
+  #stsc_manager_overlay .stsc-manager-instruction-mode { flex-basis: 110px; width: 110px; max-width: 60%; }
   #stsc_manager_overlay .stsc-reference-group-content { padding-inline: 4px; }
   #stsc_manager_overlay .stsc-reference-group-picker { padding-inline: 8px; }
   #stsc_manager_overlay .stsc-reference-collapse-button { gap: 3px; }
