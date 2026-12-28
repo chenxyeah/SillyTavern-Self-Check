@@ -1003,10 +1003,10 @@ test('empty floating instructions stay disabled and instruction names remain esc
     assert.equal(app.run("setInstructionActivation('empty', 'always')"), false);
 });
 
-test('version/identity are formal v0.4.21; release metadata and UI stay in sync', () => {
+test('version/identity are formal v0.4.22; release metadata and UI stay in sync', () => {
     const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url)));
     const release = JSON.parse(readFileSync(new URL('../version.json', import.meta.url)));
-    assert.equal(manifest.version, '0.4.21');
+    assert.equal(manifest.version, '0.4.22');
     assert.equal(release.version, manifest.version);
     assert.equal(manifest.homePage, 'https://github.com/chenxyeah/SillyTavern-Self-Check');
     const app = plugin();
@@ -1417,6 +1417,33 @@ test('update preference defaults on for old settings; editing checkbox stays in 
     assert.equal(app.run('normalizeSettings().updateNotice.enabled'), true);
     assert.equal(app.run('editDirty'), true);
     assert.equal(app.requestBodies.length, 0);
+});
+
+test('update toast is one sentence, stays clickable, and never includes release notes', () => {
+    for (const gitOnly of [true, false]) {
+        const app = updateNoticeApp();
+        app.scope.gitOnly = gitOnly;
+        app.run(`let opened = false; openVersionDialog = () => { opened = true; };
+            showPluginUpdateNotice(gitOnly ? '' : '9.0.0', { title: '标题', changes: ['详情一', '详情二'] }, { gitOnly });`);
+        assert.equal(app.updateToasts.length, 1);
+        const toast = app.updateToasts[0];
+        assert.equal(toast.message, '墨提斯之镜有新版本可更新。');
+        assert.equal(toast.title, '');
+        toast.options.onclick();
+        assert.equal(app.run('opened'), true);
+    }
+});
+
+test('version page reads new and legacy notes while older toasts get no change list', async () => {
+    const app = updateNoticeApp();
+    assert.equal(app.run('STSC_RELEASE_INFO.changes.length'), 0);
+    assert.match(app.run('releaseChangesHtml(STSC_RELEASE_INFO)'), /晴空蓝/);
+    for (const field of ['notes', 'changes']) {
+        app.scope.remote = { version: '9.0.0', [field]: ['<new>', null, ' ', 1] };
+        app.run('fetchRemoteJsonFromMirrors = async () => remote;');
+        app.scope.result = await app.run('fetchRemoteReleaseInfo()');
+        assert.equal(app.run('releaseChangesHtml(result)'), '<ul class="stsc-release-change-list"><li>&lt;new&gt;</li></ul>');
+    }
 });
 
 test('enabled notices toast once per version and retain both dots after viewing/rechecking', () => {
@@ -2769,4 +2796,150 @@ test('HTTP200 provider errors and empty/safety results are no longer misreported
     }
     app.scope.errorToFormat = adapters.providerError(200,{error:{message:'Unauthorized'}});
     assert.ok(app.run('dualApiFailureMessage(errorToFormat)').includes('密钥错误'));
+});
+
+test('inline help is a keyboard button with inert explanation content, escaped titles and no credential copy', () => {
+    const app=plugin();
+    const markup=app.run(`uiHelp('<img src=x onerror=alert(1)>','<p>仅为合成说明。</p>')`);
+    assert.match(markup,/type="button" data-ui-help aria-haspopup="dialog"/);
+    assert.match(markup,/<template data-ui-help-content>/);
+    assert.ok(!markup.includes('<img'));
+    app.run('renderSettingsTab()');
+    const settings=app.html['#stsc_tab_settings'];
+    const help=[...settings.matchAll(/<template data-ui-help-content>([\s\S]*?)<\/template>/g)].map(m=>m[1]);
+    assert.ok(help.length>=15);
+    assert.ok(help.every(item=>!item.includes('TEST_SECRET')));
+    assert.ok(help.some(item=>item.includes('System role')&&item.includes('Assistant role')));
+    assert.match(settings,/stsc-disclosure stsc-runtime-details/);
+});
+
+test('renaming a preset updates the draft without rebuilding the clicked controls', () => {
+    const app=plugin();
+    app.run(`let fullRenderCount=0;renderAll=()=>{fullRenderCount++};renderManagerSubtitle=renderStatusTab=renderFloating=()=>{};
+        editDraft.presets=[createPreset('原合成预设')];editDraft.ui.editingGeneralPresetId=editDraft.presets[0].id;`);
+    app.event('change','#stsc_preset_name','新的合成名称');
+    assert.equal(app.run('getEditingPreset().name'),'新的合成名称');
+    assert.equal(app.run('editDirty'),true);
+    assert.equal(app.run('fullRenderCount'),0);
+});
+
+test('help buttons are siblings of labels, never implicitly activated by a whole label row', () => {
+    const app=plugin();
+    app.run(`editDraft.presets=[createPreset('合成预设')];editDraft.ui.editingGeneralPresetId=editDraft.presets[0].id;
+        editDraft.references=[createReference('合成资料')];
+        editDraft.temporaryInstructions=[createTemporaryInstruction()];
+        renderPresetsTab();renderReferencesTab();renderTemporaryTab();renderSettingsTab();renderAppearanceTab();renderReferencePlansDialog();`);
+    const markup=Object.values(app.html).join('\n');
+    const labels=[...markup.matchAll(/<label\b[^>]*>([\s\S]*?)<\/label>/g)];
+    assert.ok(labels.length>20);
+    assert.ok(labels.every(match=>!match[1].includes('data-ui-help')), 'labels must not own a help button');
+    assert.match(markup,/stsc-help-label-row/);
+    assert.match(markup,/id="stsc_update_notices_enabled"/);
+});
+
+test('the plugin uses its independent light palette by default and retires the forced beta.4/5 palette once', () => {
+    const app=plugin();
+    assert.equal(app.run('normalizeSettings().appearance.theme'),'default');
+    app.run(`const saved=ctx().extensionSettings[STSC_MODULE];
+        saved.appearance.theme='nocturne';saved.migrations.nocturneThemeV1=true;
+        let saves=0;ctx().saveSettingsDebounced=()=>saves++;`);
+    assert.equal(app.run('normalizeSettings().appearance.theme'),'default');
+    assert.equal(app.run('normalizeSettings().appearance.theme'),'default');
+    assert.equal(app.run('saves'),1);
+    assert.equal(app.requestBodies.length,0);
+});
+
+test('the retired moonlight palette falls back without resetting floating settings', () => {
+    const app = plugin();
+    app.run(`const prefs = normalizeSettings().appearance;
+        Object.assign(prefs, { theme: 'blue', themeMode: 'invalid', floatingEnabled: true, floatingWidth: 570 });`);
+    assert.equal(app.run('normalizeSettings().appearance.theme'), 'default');
+    assert.equal(app.run('normalizeSettings().appearance.themeMode'), 'day');
+    assert.equal(app.run('normalizeSettings().appearance.floatingWidth'), 570);
+    assert.equal(app.run('normalizeSettings().appearance.floatingEnabled'), true);
+});
+
+test('five daytime palettes and night variants preview, save and discard independently', () => {
+    const app = plugin();
+    app.run('normalizeSettings();beginEditSession();renderAppearanceTab();renderAll=()=>{};refreshPluginUpdateNotice=()=>{};renderFloating=()=>{}');
+    const markup = app.html['#stsc_tab_appearance'];
+    assert.equal(markup.match(/name="stsc_theme"/g).length, 5);
+    for (const name of ['晴空蓝','樱雾粉','青磁绿','木藤紫','奶杏金','日间','夜间']) assert.ok(markup.includes(name));
+    assert.doesNotMatch(markup, /月光蓝|跟随酒馆/);
+    const pick = id => app.event('change','input[name="stsc_theme"]',id);
+    const mode = value => app.event('change','input[name="stsc_mode"]',value);
+    pick('rose'); mode('night');
+    assert.equal(app.run('getUiSettings().appearance.themeMode'), 'night');
+    assert.equal(app.run('normalizeSettings().appearance.themeMode'), 'day');
+    app.run('discardEditDraft()');
+    assert.equal(app.run('getUiSettings().appearance.theme'),'default');
+    assert.equal(app.run('getUiSettings().appearance.themeMode'),'day');
+    for (const id of ['default','rose','mint','violet','gold']) {
+        for (const value of ['day','night']) {
+            pick(id); mode(value); app.run('commitEditDraft({notify:false})');
+            assert.equal(app.run('normalizeSettings().appearance.theme'),id);
+            assert.equal(app.run('normalizeSettings().appearance.themeMode'),value);
+        }
+    }
+    assert.equal(app.requestBodies.length,0);
+});
+
+test('the interface uses its own colors and its launcher reuses the header artwork', () => {
+    const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+    const markup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
+    assert.doesNotMatch(css, /--SmartTheme/i);
+    const headerPath = markup.match(/id="stsc_moon_star" d="([^"]+)"/)?.[1];
+    const launcher = markup.match(/<button id="stsc_floating_button"[\s\S]*?<\/button>/)?.[0];
+    assert.ok(headerPath && launcher?.includes('<path d="' + headerPath + '"'), 'draw the moon inline; the host removes SVG use elements');
+    assert.doesNotMatch(launcher, /<defs|Gradient|<rect/);
+    assert.match(launcher, /fill="currentColor"/);
+    assert.match(css, /\.stsc-moon-art\s*\{[^}]*var\(--stsc-moon\)/);
+    assert.match(css, /\.stsc-floating-icon\s*\{[^}]*background: transparent;[^}]*box-shadow: none;/);
+    assert.doesNotMatch(launcher, /<use\b/);
+    assert.match(css, /\.stsc-floating-icon\s*\{[^}]*opacity: var\(--stsc-idle-opacity/);
+});
+
+test('only the former default launcher opacity migrates and later custom choices survive', () => {
+    for (const [beta8, previous, expected] of [[false, 0.94, 0.8], [false, 0.42, 0.42], [true, 0.42, 0.8], [true, 0.94, 0.94], [true, 0.32, 0.32], [true, 1, 1]]) {
+        const app = plugin();
+        assert.equal(app.run('normalizeSettings().appearance.floatingOpacity'), 0.8);
+        app.scope.previousOpacity = previous;
+        app.scope.beta8 = beta8;
+        app.run('const current=normalizeSettings();current.appearance.floatingOpacity=previousOpacity;current.migrations={idleIconV1:beta8};');
+        assert.equal(app.run('normalizeSettings().appearance.floatingOpacity'), expected);
+        app.run('normalizeSettings().appearance.floatingOpacity=0.42');
+        assert.equal(app.run('normalizeSettings().appearance.floatingOpacity'), 0.42);
+        assert.equal(app.requestBodies.length, 0);
+    }
+});
+
+test('compact floating defaults migrate old defaults once but preserve custom dimensions', () => {
+    const app=plugin();
+    assert.equal(app.run('normalizeSettings().appearance.floatingWidth'),360);
+    assert.equal(app.run('normalizeSettings().appearance.floatingHeight'),480);
+    app.run(`const current=normalizeSettings();current.appearance.floatingWidth=420;current.appearance.floatingHeight=640;current.migrations.compactFloatingV1=false;`);
+    assert.equal(app.run('normalizeSettings().appearance.floatingWidth'),360);
+    assert.equal(app.run('normalizeSettings().appearance.floatingHeight'),480);
+    app.run(`const saved=normalizeSettings();saved.appearance.floatingWidth=570;saved.appearance.floatingHeight=730;saved.migrations.compactFloatingV1=false;`);
+    assert.equal(app.run('normalizeSettings().appearance.floatingWidth'),570);
+    assert.equal(app.run('normalizeSettings().appearance.floatingHeight'),730);
+    app.run('normalizeSettings().appearance.floatingWidth=420;normalizeSettings().appearance.floatingHeight=640');
+    assert.equal(app.run('normalizeSettings().appearance.floatingWidth'),420,'later explicit sizes are not migrated again');
+    assert.equal(app.run('normalizeSettings().appearance.floatingHeight'),640);
+});
+
+test('floating check uses collapsed answer cards with explicit missing states and escaped full details', () => {
+    const app=plugin();
+    app.run(`getLatestResult=()=>({status:'dual_partial',timestamp:1,characterName:'合成角色',answeredCount:1,expectedCount:3,
+        formatIssues:['合成缺项提示'],answers:[
+        {question:'<img src=x> 完整问题',answer:'合成答案',evidence:'',requireEvidence:true},
+        {question:'未答问题',answer:'',evidence:'',requireEvidence:false},
+        {question:'已答问题',answer:'完整答案',evidence:'依据',requireEvidence:true}]});renderFloatingCheckPage();`);
+    const html=app.html['#stsc_floating_content'];
+    assert.equal((html.match(/<details class="stsc-floating-answer">/g)||[]).length,3);
+    assert.match(html,/缺依据/);assert.match(html,/未回答/);assert.match(html,/已回答/);
+    assert.match(html,/展开全部/);assert.match(html,/&lt;img src=x&gt; 完整问题/);
+    assert.ok(!html.includes('<img src=x>'));
+    assert.match(html,/该题AI未作出回答/);
+    assert.match(html,/stsc-floating-issues/);
 });

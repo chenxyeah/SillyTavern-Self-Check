@@ -1,25 +1,45 @@
 <div id="stsc_manager_overlay" class="stsc-overlay stsc-hidden" aria-hidden="true">
   <div class="stsc-manager" role="dialog" aria-modal="true" aria-label="墨提斯之镜 管理器">
     <div class="stsc-manager-header">
+      <svg class="stsc-sky" viewBox="0 0 540 96" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <path d="M0 96C135 104 215 18 337 69S512 75 540 50V96Z" fill="white" opacity=".33"/>
+        <path d="M0 96C140 75 156 116 271 69S429 37 540 79V96Z" fill="#91c6ff" opacity=".27"/>
+        <path d="M0 96Q73 55 190 85T404 52Q476 12 540 22V96Z" fill="white" opacity=".36"/>
+        <g fill="none" stroke="white">
+          <path d="M-7 71Q60 113 208 64T535 42" stroke-width="1.4"/>
+          <path d="M-8 75Q60 120 210 67T540 48" opacity=".65"/>
+          <path d="M125 96Q365 91 399 -6" stroke-dasharray="2 4"/>
+        </g>
+        <g fill="none" stroke="#5f99ea" stroke-width=".9">
+          <path d="M11 36Q210 158 489 -2" opacity=".36"/>
+          <path d="M146 45 194 27 253 43 289 16 325 24" opacity=".54"/>
+        </g>
+        <g fill="#5895eb" stroke="white" stroke-width="1.2">
+          <circle cx="146" cy="45" r="2.6"/><circle cx="194" cy="27" r="3.4"/><circle cx="289" cy="16" r="2.5"/><circle cx="325" cy="24" r="2.8"/>
+          <circle cx="378" cy="50" r="3.5"/><circle cx="117" cy="77" r="2.8"/>
+        </g>
+        <path fill="white" d="M253 29Q255 41 266 43 255 45 253 57 251 45 240 43 251 41 253 29ZM90 34Q91 41 98 42 91 43 90 50 89 43 82 42 89 41 90 34ZM434 44Q436 53 445 54 436 56 434 65 433 56 424 54 433 53 434 44Z"/>
+        <path fill="#ffbf54" stroke="white" d="M337 54Q338 62 345 63 338 64 337 72 336 64 329 63 336 62 337 54Z"/>
+      </svg>
       <div class="stsc-manager-heading">
-        <div class="stsc-manager-title">墨提斯之镜 <button id="stsc_version_button" class="stsc-manager-version" type="button" title="查看版本信息">v0.4.21<span class="stsc-header-dot" aria-hidden="true"></span></button></div>
+        <div class="stsc-manager-title"><svg class="stsc-line-icon stsc-mirror" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path id="stsc_moon_star" d="M29 5.4A26.8 26.8 0 1 0 58.2 36c.25-2-1.58-2.5-2.9-1.4C43.4 45 24.2 37.9 23 22.1c-.44-5.7 2.1-11 6.8-14.5 1-.8.6-2.3-.8-2.2Z" fill="currentColor" stroke="none"/><path d="M42 7.4Q43 4 44 7.4C45.6 15 47.3 17 54.5 19Q58 20 54.5 21C47.3 23 45.6 25 44 32.6Q43 36 42 32.6C40.4 25 38.7 23 31.5 21Q28 20 31.5 19C38.7 17 40.4 15 42 7.4Z" fill="#ffc651" stroke="#ca8128"/></svg>墨提斯之镜 <button id="stsc_version_button" class="stsc-manager-version" type="button" title="查看版本信息" aria-label="查看版本信息">v0.4.22<span class="stsc-header-dot" aria-hidden="true"></span></button></div>
         <div id="stsc_manager_subtitle" class="stsc-manager-subtitle"></div>
       </div>
       <div class="stsc-header-actions">
-        <button id="stsc_log_button" class="menu_button stsc-header-log-button" type="button">运行日志<span class="stsc-header-dot" aria-hidden="true"></span></button>
+        <button id="stsc_log_button" class="menu_button stsc-header-log-button" type="button" aria-label="运行日志" title="运行日志"><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4v5h5M3.5 8a9 9 0 1 1 .3 9M12 7v5l3.5 2"/></svg><span class="stsc-action-text">运行日志</span><span class="stsc-header-dot" aria-hidden="true"></span></button>
         <span id="stsc_save_state" class="stsc-save-state">已保存</span>
-        <button id="stsc_save_changes" class="menu_button stsc-save-button" type="button" disabled>保存更改</button>
-        <button id="stsc_close_manager" class="menu_button stsc-icon-button" type="button" title="关闭" aria-label="关闭">✕</button>
+        <button id="stsc_save_changes" class="menu_button stsc-save-button" type="button" aria-label="保存更改" title="保存更改" disabled><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12.5 9.5 18 20 6.5"/></svg><span class="stsc-action-text">保存更改</span></button>
+        <button id="stsc_close_manager" class="menu_button stsc-icon-button" type="button" title="关闭" aria-label="关闭"><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
       </div>
     </div>
 
     <div class="stsc-tabs" role="tablist" aria-label="墨提斯之镜 功能页">
-      <button class="stsc-tab active" type="button" data-tab="status">当前状态</button>
-      <button class="stsc-tab" type="button" data-tab="presets">自检预设</button>
-      <button class="stsc-tab" type="button" data-tab="references">参考资料库</button>
-      <button class="stsc-tab" type="button" data-tab="temporary">快捷指令</button>
-      <button class="stsc-tab" type="button" data-tab="settings">插件设置</button>
-      <button class="stsc-tab" type="button" data-tab="appearance">界面显示</button>
+      <button class="stsc-tab active" type="button" data-tab="status" role="tab" aria-label="当前状态" aria-selected="true"><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="stsc-full-name">当前状态</span><span class="stsc-short-name" aria-hidden="true">状态</span></button>
+      <button class="stsc-tab" type="button" data-tab="presets" role="tab" aria-label="自检预设" aria-selected="false"><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5h8a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h2M9 3h6v4H9zM8 14l2.5 2.5L16 11"/></svg><span class="stsc-full-name">自检预设</span><span class="stsc-short-name" aria-hidden="true">预设</span></button>
+      <button class="stsc-tab" type="button" data-tab="references" role="tab" aria-label="参考资料库" aria-selected="false"><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4v16M8 4v16M12 6v14M16 4l4 15"/></svg><span class="stsc-full-name">参考资料库</span><span class="stsc-short-name" aria-hidden="true">资料库</span></button>
+      <button class="stsc-tab" type="button" data-tab="temporary" role="tab" aria-label="快捷指令" aria-selected="false"><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13.5 2 4 13h7l-.5 9L20 10h-7z"/></svg><span class="stsc-full-name">快捷指令</span><span class="stsc-short-name" aria-hidden="true">指令</span></button>
+      <button class="stsc-tab" type="button" data-tab="settings" role="tab" aria-label="插件设置" aria-selected="false"><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"/></svg><span class="stsc-full-name">插件设置</span><span class="stsc-short-name" aria-hidden="true">设置</span></button>
+      <button class="stsc-tab" type="button" data-tab="appearance" role="tab" aria-label="界面显示" aria-selected="false"><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4h12q3 0 3 3v8q0 3-3 3H6q-3 0-3-3V7q0-3 3-3ZM3 9h18M12 18v3m-4 0h8"/></svg><span class="stsc-full-name">界面显示</span><span class="stsc-short-name" aria-hidden="true">界面</span></button>
     </div>
 
     <div class="stsc-manager-body">
@@ -38,16 +58,29 @@
   <div class="stsc-dialog" role="dialog" aria-modal="true" aria-label="墨提斯之镜 操作窗口">
     <div class="stsc-dialog-header">
       <div id="stsc_dialog_title" class="stsc-dialog-title"></div>
-      <button id="stsc_dialog_close" class="menu_button stsc-icon-button" type="button" title="关闭" aria-label="关闭">✕</button>
+      <button id="stsc_dialog_close" class="menu_button stsc-icon-button" type="button" title="关闭" aria-label="关闭"><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
     </div>
     <div id="stsc_dialog_body" class="stsc-dialog-body"></div>
     <div id="stsc_dialog_footer" class="stsc-dialog-footer"></div>
   </div>
 </div>
 
+<dialog id="stsc_help_dialog" class="stsc-help-dialog" aria-labelledby="stsc_help_title">
+  <div class="stsc-help-dialog-header">
+    <span id="stsc_help_title">使用说明</span>
+    <button id="stsc_help_close" type="button" class="menu_button stsc-icon-button" aria-label="关闭说明" autofocus><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+  </div>
+  <div id="stsc_help_body" class="stsc-help-body"></div>
+</dialog>
+
 <div id="stsc_floating_root" class="stsc-floating-root stsc-hidden" aria-hidden="true">
   <button id="stsc_floating_button" class="stsc-floating-button" type="button" title="打开自检与快捷指令" aria-label="打开自检与快捷指令">
-    <span class="stsc-floating-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M38.972 28.012a15.5 15.5 0 0 1-16.995 11.356A15.5 15.5 0 0 1 8.5 24.001A15.5 15.5 0 0 1 21.977 8.634A15.5 15.5 0 0 1 38.972 19.99"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M16.5 23.5c0-3.866 3.358-7 7.5-7s7.5 3.134 7.5 7c0 4.519-5.858 8-10 8c.481-.834.5-1.714.5-1.714c-3.198-.687-5.5-3.049-5.5-6.286"/></svg></span>
+    <span class="stsc-floating-icon" aria-hidden="true">
+      <svg class="stsc-moon-art" viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+        <path d="M29 5.4A26.8 26.8 0 1 0 58.2 36c.25-2-1.58-2.5-2.9-1.4C43.4 45 24.2 37.9 23 22.1c-.44-5.7 2.1-11 6.8-14.5 1-.8.6-2.3-.8-2.2Z" fill="currentColor"/>
+        <path d="M42 7.4Q43 4 44 7.4C45.6 15 47.3 17 54.5 19Q58 20 54.5 21C47.3 23 45.6 25 44 32.6Q43 36 42 32.6C40.4 25 38.7 23 31.5 21Q28 20 31.5 19C38.7 17 40.4 15 42 7.4Z" fill="#ffc651" stroke="#ca8128"/>
+      </svg>
+    </span>
     <span id="stsc_floating_badge" class="stsc-floating-badge stsc-hidden">!</span>
   </button>
 </div>
@@ -55,11 +88,20 @@
 <!-- 悬浮面板独立挂在 body 下，不再放在 50px 的可拖动按钮容器中，避免移动端被父容器压缩成细线。 -->
 <div id="stsc_floating_panel" class="stsc-floating-panel stsc-hidden" role="dialog" aria-label="最新一轮自检" tabindex="-1" aria-hidden="true">
   <div class="stsc-floating-header">
+    <svg class="stsc-sky" viewBox="0 0 150 52" aria-hidden="true" focusable="false">
+      <path d="M0 52Q81 45 150 6" fill="none" stroke="white" stroke-dasharray="2 3"/>
+      <path d="M25 19 64 30 93 9 129 18" fill="none" stroke="#88b8f3"/>
+      <g fill="#6ba3ef" stroke="white">
+        <circle cx="25" cy="19" r="2.5"/><circle cx="93" cy="9" r="3"/><circle cx="129" cy="18" r="2.5"/>
+      </g>
+      <path fill="white" d="M64 19Q66 29 75 30 66 32 64 41 62 32 53 30 62 29 64 19Z"/>
+      <path fill="#ffc353" stroke="white" d="M106 24Q107 30 113 31 107 32 106 38 105 32 99 31 105 30 106 24Z"/>
+    </svg>
     <div>
       <div id="stsc_floating_title" class="stsc-floating-title">最新一轮自检</div>
       <div id="stsc_floating_subtitle" class="stsc-muted"></div>
     </div>
-    <button id="stsc_floating_close" class="menu_button stsc-icon-button" type="button" aria-label="关闭悬浮窗">✕</button>
+    <button id="stsc_floating_close" class="menu_button stsc-icon-button" type="button" aria-label="关闭悬浮窗"><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
   </div>
   <div class="stsc-floating-tabs" role="tablist" aria-label="悬浮窗功能">
     <button class="stsc-floating-tab active" type="button" data-floating-page="check" role="tab">自检问答</button>

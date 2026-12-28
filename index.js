@@ -11,7 +11,7 @@ import { createGenerationWatchdog } from './request-lifecycle.mjs';
 const STSC_MODULE = 'sillytavern_self_check';
 const STSC_FOLDER = 'third-party/SillyTavern-Self-Check';
 const STSC_CHAT_META_KEY = 'sillytavern_self_check_latest';
-const STSC_VERSION = '0.4.21';
+const STSC_VERSION = '0.4.22';
 const STSC_DEV_MODULE = 'sillytavern_self_check_dev';
 const STSC_DEV_MIGRATION_BACKUP = 'sillytavern_self_check_before_dev_import';
 const STSC_LOG_LIMIT = 500;
@@ -50,12 +50,15 @@ const STSC_REMOTE_RELEASE_URLS = Object.freeze([
 const STSC_EXTENSION_FOLDER_NAME = 'SillyTavern-Self-Check';
 const STSC_RELEASE_INFO = Object.freeze({
     version: STSC_VERSION,
-    releasedAt: '2026-12-09',
-    title: '消息通知恢复与预设兼容',
-    changes: Object.freeze([
-        '结束后回查本轮实际回复，消息通知迟到时仍可恢复，不再只凭5秒判定API没有输出。',
-        '自检默认改用聊天深度0 / System，旧默认位置迁移一次，保留自定义注入设置。',
-        '自检提示明确兼容预设原有思考顺序，不修改原预设、隐藏正则或模型思考参数。',
+    releasedAt: '2026-12-28',
+    title: '全新界面与五套日夜配色',
+    // 旧版会把 changes 的前两条拼进弹窗，详情单独放在 notes 中。
+    changes: Object.freeze([]),
+    notes: Object.freeze([
+        '整理管理器布局，使用说明收进小问号，点击即可查看。',
+        '在「界面显示」选择晴空蓝、樱雾粉、青磁绿、木藤紫或奶杏金，每套均可切换日间和夜间。',
+        '星月悬浮按钮跟随插件配色，自检答案按题展开。手机端收紧顶栏和导航，未保存提醒改为居中小窗。',
+        '更新通知只显示一句话，点击仍可查看详情。',
     ]),
 });
 
@@ -106,6 +109,34 @@ const API_PROFILE_FIELDS = Object.freeze([
     'reasoningEffort', 'preamble', 'timeoutSeconds', 'retryTransient', 'stream',
 ]);
 
+const ACTION_ICON_PATHS = Object.freeze({
+    character: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4.5 21v-1a6 6 0 0 1 6-6h3a6 6 0 0 1 6 6v1',
+    mode: 'M3 12h4l3-8 4 16 3-8h4',
+    preset: 'M9 5H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V8a3 3 0 0 0-3-3h-2M9 3h6v4H9zM8 14l2.5 2.5L16 11',
+    references: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+    instruction: 'M13.5 2 4 13h7l-.5 9L20 10h-7z',
+    up: 'M12 20V4m-7 7 7-7 7 7',
+    down: 'M12 4v16m-7-7 7 7 7-7',
+    plus: 'M12 4v16M4 12h16',
+    copy: 'M8 7H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-2M10 3h9q2 0 2 2v10q0 2-2 2h-9q-2 0-2-2V5q0-2 2-2Z',
+    export: 'M4 15v4q0 2 2 2h12q2 0 2-2v-4M12 16V3M6.5 8.5 12 3l5.5 5.5',
+    import: 'M4 15v4q0 2 2 2h12q2 0 2-2v-4M12 3v13M6.5 10.5 12 16l5.5-5.5',
+    archive: 'M3 4h18v5H3zM5 9v9q0 2 2 2h10q2 0 2-2V9m-9 4h4',
+    trash: 'M3 6h18M9 6V3h6v3m3.5 0-.9 13a2 2 0 0 1-2 2H8.4a2 2 0 0 1-2-2L5.5 6M10 10v7m4-7v7',
+});
+
+function actionIcon(name) {
+    return `<svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ACTION_ICON_PATHS[name]}"/></svg>`;
+}
+
+const STSC_THEMES = Object.freeze([
+    { id: 'default', name: '晴空蓝' },
+    { id: 'rose', name: '樱雾粉' },
+    { id: 'mint', name: '青磁绿' },
+    { id: 'violet', name: '木藤紫' },
+    { id: 'gold', name: '奶杏金' },
+]);
+
 const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     mode: 'single',
@@ -153,12 +184,13 @@ const DEFAULT_SETTINGS = Object.freeze({
     persistentInstructionIds: [],
     appearance: {
         theme: 'default',
+        themeMode: 'day',
         floatingEnabled: false,
         floatingStyle: 'theme',
-        floatingOpacity: 0.94,
+        floatingOpacity: 0.8,
         floatingButtonSize: 50,
-        floatingWidth: 420,
-        floatingHeight: 640,
+        floatingWidth: 360,
+        floatingHeight: 480,
         floatingPosition: {
             leftRatio: 0.82,
             topRatio: 0.68,
@@ -173,6 +205,8 @@ const DEFAULT_SETTINGS = Object.freeze({
         dualApiReliabilityV1: false,
         apiProfilesV1: false,
         chatDepthInjectionV1: false,
+        compactFloatingV1: false,
+        raisedIconV1: false,
     },
     updateNotice: {
         enabled: true,
@@ -468,15 +502,17 @@ function normalizeSettings() {
     settings.updateNotice.lastNotifiedAt = Math.max(0, Number(settings.updateNotice.lastNotifiedAt) || 0);
     settings.updateNotice.lastSeenInstalledVersion = String(settings.updateNotice.lastSeenInstalledVersion || '');
     settings.updateNotice.lastNotifiedVersion = String(settings.updateNotice.lastNotifiedVersion || '');
-    settings.appearance.theme = ['default', 'rose', 'blue', 'mint', 'violet', 'gold'].includes(settings.appearance.theme) ? settings.appearance.theme : 'default';
+    // Also retire the beta.4/5 palette for existing installs.
+    const resetTheme = !STSC_THEMES.some(theme => theme.id === settings.appearance.theme);
+    if (resetTheme) settings.appearance.theme = DEFAULT_SETTINGS.appearance.theme;
+    settings.appearance.themeMode = settings.appearance.themeMode === 'night' ? 'night' : 'day';
     settings.appearance.floatingEnabled = Boolean(settings.appearance.floatingEnabled);
     settings.appearance.floatingStyle = ['theme', 'glass', 'solid', 'minimal'].includes(settings.appearance.floatingStyle) ? settings.appearance.floatingStyle : 'theme';
-    // v0.2.4 起该字段表示悬浮按钮背景透明度，不再控制悬浮面板整体。
-    settings.appearance.floatingOpacity = clampNumber(settings.appearance.floatingOpacity, 0.1, 1, 0.94);
+    settings.appearance.floatingOpacity = clampNumber(settings.appearance.floatingOpacity, 0.1, 1, DEFAULT_SETTINGS.appearance.floatingOpacity);
     // v0.3.4：悬浮按钮大小可在 34px 到原始 50px 之间自由调整。
     settings.appearance.floatingButtonSize = clampNumber(settings.appearance.floatingButtonSize, 34, 50, 50);
-    settings.appearance.floatingWidth = clampNumber(settings.appearance.floatingWidth, 300, 680, 420);
-    settings.appearance.floatingHeight = clampNumber(settings.appearance.floatingHeight, 300, 820, 640);
+    settings.appearance.floatingWidth = clampNumber(settings.appearance.floatingWidth, 300, 680, DEFAULT_SETTINGS.appearance.floatingWidth);
+    settings.appearance.floatingHeight = clampNumber(settings.appearance.floatingHeight, 300, 820, DEFAULT_SETTINGS.appearance.floatingHeight);
     if (!settings.appearance.floatingPosition || typeof settings.appearance.floatingPosition !== 'object') {
         settings.appearance.floatingPosition = clone(DEFAULT_SETTINGS.appearance.floatingPosition);
     }
@@ -491,7 +527,20 @@ function normalizeSettings() {
         : '';
     delete settings.appearance.floatingPosition.side;
 
-    let settingsMigrated = compactedLegacyLogs;
+    let settingsMigrated = compactedLegacyLogs || resetTheme;
+    if (!settings.migrations.raisedIconV1) {
+        // Beta.8 marked its 42% default; earlier builds used 94%.
+        const previousDefault = settings.migrations.idleIconV1 ? 0.42 : 0.94;
+        if (settings.appearance.floatingOpacity === previousDefault) settings.appearance.floatingOpacity = DEFAULT_SETTINGS.appearance.floatingOpacity;
+        settings.migrations.raisedIconV1 = true;
+        settingsMigrated = true;
+    }
+    if (!settings.migrations.compactFloatingV1) {
+        if (settings.appearance.floatingWidth === 420) settings.appearance.floatingWidth = 360;
+        if (settings.appearance.floatingHeight === 640) settings.appearance.floatingHeight = 480;
+        settings.migrations.compactFloatingV1 = true;
+        settingsMigrated = true;
+    }
     if (!settings.migrations.chatDepthInjectionV1) {
         // Migrate only the former default; keep custom depth/role/position.
         const injection = settings.injection;
@@ -1195,7 +1244,7 @@ function applyDevSettingsMigration({ restore = false } = {}) {
         saveSettings();
         throw error;
     }
-    // 重复迁入仍保留最初的正式版配置，直到用户恢复它。
+    // 重复复制仍保留最初的测试版备份，直到用户恢复它；正式版始终只读。
     if (!restore && !all[STSC_DEV_MIGRATION_BACKUP]) all[STSC_DEV_MIGRATION_BACKUP] = previous;
     if (restore) delete all[STSC_DEV_MIGRATION_BACKUP];
     editDraft = clone(all[STSC_MODULE]);
@@ -1224,8 +1273,7 @@ function devMigrationSettingsHtml() {
     const hasBackup = Boolean(ctx()?.extensionSettings?.[STSC_DEV_MIGRATION_BACKUP]);
     if (!hasDev && !hasBackup) return '';
     return `<div class="stsc-section">
-        <div class="stsc-section-title">DEV 设置迁移</div>
-        <div class="stsc-muted">升级默认沿用正式版设置。如果希望继续使用测试时的配置，可从同一酒馆的 DEV 迁入。迁入前自动备份，API密钥只保存在酒馆设置中。</div>
+        <div class="stsc-section-title">DEV 设置迁移 ${uiHelp("DEV 设置迁移", `<p>升级默认沿用正式版设置。如果希望继续使用测试时的配置，可从同一酒馆的 DEV 迁入。迁入前自动备份，API密钥只保存在酒馆设置中。</p>`)}</div>
         <div class="stsc-toolbar" style="margin-top:9px">
             ${hasDev ? '<button class="menu_button" type="button" data-action="import-dev-settings">从 DEV 迁入设置</button>' : ''}
             ${hasBackup ? '<button class="menu_button" type="button" data-action="restore-dev-migration">恢复迁入前的设置</button>' : ''}
@@ -1381,25 +1429,28 @@ function requestUnsavedDecision(action) {
     pendingUnsavedAction = action;
     openDialog(
         '当前内容尚未保存',
-        '<div class="stsc-unsaved-message">你刚刚修改的内容还没有保存。请选择保存、放弃更改，或继续留在当前页面。</div>',
+        '<div class="stsc-unsaved-message">要保存这次修改吗？放弃后会恢复上次保存的内容。</div>',
         '<button class="menu_button" type="button" data-dialog-action="unsaved-cancel">继续编辑</button>' +
         '<button class="menu_button stsc-danger-button" type="button" data-dialog-action="unsaved-discard">放弃更改</button>' +
-        '<button class="menu_button stsc-primary-button" type="button" data-dialog-action="unsaved-save">保存并继续</button>'
+        '<button class="menu_button stsc-primary-button" type="button" data-dialog-action="unsaved-save">保存并继续</button>',
+        'unsaved'
     );
 }
 
 function applyTheme(settings = getUiSettings()) {
-    const theme = settings?.appearance?.theme || 'default';
-    $('#stsc_manager_overlay, #stsc_dialog_overlay, #stsc_floating_root, #stsc_floating_panel').attr('data-stsc-theme', theme);
+    const theme = settings?.appearance?.theme || DEFAULT_SETTINGS.appearance.theme;
+    const mode = settings?.appearance?.themeMode === 'night' ? 'night' : 'day';
+    $('#stsc_manager_overlay, #stsc_dialog_overlay, #stsc_help_dialog, #stsc_floating_root, #stsc_floating_panel')
+        .attr('data-stsc-theme', theme).attr('data-stsc-mode', mode);
 }
 
 function applyFloatingAppearance(settings = getUiSettings()) {
     const appearance = settings?.appearance || DEFAULT_SETTINGS.appearance;
     const style = ['theme', 'glass', 'solid', 'minimal'].includes(appearance.floatingStyle) ? appearance.floatingStyle : 'theme';
-    const buttonOpacity = clampNumber(appearance.floatingOpacity, 0.1, 1, 0.94);
+    const buttonOpacity = clampNumber(appearance.floatingOpacity, 0.1, 1, DEFAULT_SETTINGS.appearance.floatingOpacity);
     const buttonSize = clampNumber(appearance.floatingButtonSize, 34, 50, 50);
-    const width = clampNumber(appearance.floatingWidth, 300, 680, 420);
-    const height = clampNumber(appearance.floatingHeight, 300, 820, 640);
+    const width = clampNumber(appearance.floatingWidth, 300, 680, DEFAULT_SETTINGS.appearance.floatingWidth);
+    const height = clampNumber(appearance.floatingHeight, 300, 820, DEFAULT_SETTINGS.appearance.floatingHeight);
     const panel = document.getElementById('stsc_floating_panel');
     const root = document.getElementById('stsc_floating_root');
     const button = document.getElementById('stsc_floating_button');
@@ -1408,7 +1459,7 @@ function applyFloatingAppearance(settings = getUiSettings()) {
     panel.dataset.floatingStyle = style;
     panel.style.setProperty('--stsc-floating-preferred-width', `${Math.round(width)}px`);
     panel.style.setProperty('--stsc-floating-preferred-height', `${Math.round(height)}px`);
-    const iconPadding = Math.round(clampNumber(buttonSize * 0.16, 5, 8, 8));
+    const iconPadding = Math.round(buttonSize * 0.04);
     const badgeSize = Math.round(clampNumber(buttonSize * 0.38, 15, 19, 19));
     const badgeFontSize = Math.round(clampNumber(buttonSize * 0.24, 9, 12, 12));
     const badgeTop = Math.round(clampNumber(buttonSize * -0.08, -4, -3, -4));
@@ -1419,7 +1470,7 @@ function applyFloatingAppearance(settings = getUiSettings()) {
     root?.style?.setProperty('--stsc-floating-badge-font-size', `${badgeFontSize}px`);
     root?.style?.setProperty('--stsc-floating-badge-top', `${badgeTop}px`);
     root?.style?.setProperty('--stsc-floating-badge-right', `${badgeRight}px`);
-    button?.style?.setProperty('--stsc-floating-button-opacity-percent', `${Math.round(buttonOpacity * 100)}%`);
+    button?.style?.setProperty('--stsc-idle-opacity', String(buttonOpacity));
 
     $('#stsc_floating_opacity_value').text(`${Math.round(buttonOpacity * 100)}%`);
     $('#stsc_floating_button_size_value').text(`${Math.round(buttonSize)}px`);
@@ -1507,7 +1558,7 @@ function applyFloatingPosition(settings = getUiSettings()) {
 
     root.style.setProperty('--stsc-safe-top', `${Math.round(topSafe)}px`);
     root.style.setProperty('--stsc-safe-bottom', `${Math.round(bottomSafe)}px`);
-    root.style.setProperty('--stsc-edge-tuck-offset', `${Math.round(size / 2 + margin)}px`);
+    root.style.setProperty('--stsc-edge-tuck-offset', `${Math.round(size * 0.06 + margin)}px`);
     root.style.left = `${Math.round(left)}px`;
     root.style.right = 'auto';
     root.style.top = `${Math.round(top)}px`;
@@ -1590,8 +1641,8 @@ function layoutFloatingPanel() {
     const viewport = floatingVisualViewport();
     const { compact, margin, topBoundary, bottomBoundary } = floatingPanelBoundaries(viewport);
     const appearance = getUiSettings()?.appearance || DEFAULT_SETTINGS.appearance;
-    const preferredWidth = clampNumber(appearance.floatingWidth, 300, 680, 420);
-    const preferredHeight = clampNumber(appearance.floatingHeight, 300, 820, 640);
+    const preferredWidth = clampNumber(appearance.floatingWidth, 300, 680, DEFAULT_SETTINGS.appearance.floatingWidth);
+    const preferredHeight = clampNumber(appearance.floatingHeight, 300, 820, DEFAULT_SETTINGS.appearance.floatingHeight);
     setImportantStyle(panel, 'position', 'fixed');
     setImportantStyle(panel, 'right', 'auto');
     setImportantStyle(panel, 'bottom', 'auto');
@@ -3599,23 +3650,25 @@ function renderStatusTab() {
         : '<div class="stsc-muted">当前没有启用快捷指令。</div>';
 
     $('#stsc_tab_status').html(`
-        <div class="stsc-section">
+        <div class="stsc-section stsc-overview">
             <div class="stsc-section-title">当前生效内容</div>
-            <div><b>角色：</b>${escapeHtml(summary.entity.name)}</div>
-            <div><b>预设：</b>${escapeHtml(summary.presetText)}</div>
-            <div><b>参考资料：</b>${summary.refs.length ? summary.refs.map(x => escapeHtml(x.name)).join('、') : '无'}</div>
-            <div><b>模式：</b>${escapeHtml(generationModeLabel(settings.mode, true))}</div>
-            <div class="stsc-section-title" style="margin-top:12px">当前启用的快捷指令</div>
+            <dl class="stsc-overview-grid">
+                <div><dt>${actionIcon('character')}当前角色</dt><dd>${escapeHtml(summary.entity.name)}</dd></div>
+                <div><dt>${actionIcon('mode')}生成模式</dt><dd>${escapeHtml(generationModeLabel(settings.mode, true))}</dd></div>
+                <div><dt>${actionIcon('preset')}自检预设</dt><dd>${escapeHtml(summary.presetText)}</dd></div>
+                <div><dt>${actionIcon('references')}参考资料</dt><dd>${summary.refs.length ? summary.refs.map(x => escapeHtml(x.name)).join('、') : '无'}</dd></div>
+            </dl>
+            <div class="stsc-overview-instructions">${actionIcon('instruction')}当前启用的快捷指令</div>
             ${tempPills}
-        </div>
-        <div class="stsc-section">
-            <div class="stsc-section-title">本轮实际生效问题（${summary.questions.length}）</div>
-            ${questionList}
         </div>
         <div class="stsc-section">
             <div class="stsc-section-title">最新一轮自检</div>
             ${latestHtml}
         </div>
+        <details class="stsc-section stsc-disclosure">
+            <summary class="stsc-section-title">本轮实际生效问题（${summary.questions.length}）</summary>
+            ${questionList}
+        </details>
     `);
 }
 
@@ -3656,14 +3709,14 @@ function renderQuestionCards(preset) {
                 </div>
                 <div class="stsc-grid-3" style="margin-top:9px">
                     <div class="stsc-field">
-                        <label>问题类型</label>
+                        <div class="stsc-help-label-row"><label>问题类型</label> ${uiHelp('问题类型', '<p>开放问答：让AI自由说明。判断题：要求AI回答是或否，并可补充说明。</p>')}</div>
                         <select class="text_pole" data-question-field="type">
                             <option value="open" ${question.type === 'open' ? 'selected' : ''}>开放问答题</option>
                             <option value="boolean" ${question.type === 'boolean' ? 'selected' : ''}>判断题（是/否）</option>
                         </select>
                     </div>
                     <div class="stsc-field">
-                        <label>回答程度</label>
+                        <div class="stsc-help-label-row"><label>回答程度</label> ${uiHelp('回答程度', '<p>简短、标准、详细控制希望AI回答的篇幅。问题越多、回答越详细，用量和等待通常越多；这不是接口的Token硬上限。</p>')}</div>
                         <select class="text_pole" data-question-field="length">
                             <option value="brief" ${question.length === 'brief' ? 'selected' : ''}>简短</option>
                             <option value="standard" ${question.length === 'standard' ? 'selected' : ''}>标准</option>
@@ -3671,14 +3724,14 @@ function renderQuestionCards(preset) {
                         </select>
                     </div>
                     <div class="stsc-field">
-                        <label>回答要求</label>
+                        <div class="stsc-help-label-row"><label>回答要求</label> ${uiHelp('回答依据', '<p>勾选后要求AI说明判断来自哪些已有剧情或设定。未提供时会标记缺失；不会替AI编造依据。</p>')}</div>
                         <label class="checkbox_label"><input type="checkbox" data-question-field="requireEvidence" ${question.requireEvidence ? 'checked' : ''}> 要求剧情/设定依据</label>
                     </div>
                 </div>
                 <div class="stsc-card-actions stsc-collapsible-actions">
-                    <button class="menu_button stsc-small-button stsc-icon-action" type="button" data-action="move-question-up" title="上移" aria-label="上移" ${index === 0 ? 'disabled' : ''}><i class="fa-solid fa-arrow-up"></i><span class="stsc-action-label">上移</span></button>
-                    <button class="menu_button stsc-small-button stsc-icon-action" type="button" data-action="move-question-down" title="下移" aria-label="下移" ${index === preset.questions.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-arrow-down"></i><span class="stsc-action-label">下移</span></button>
-                    <button class="menu_button stsc-small-button stsc-danger-button stsc-icon-action" type="button" data-action="delete-question" title="删除问题" aria-label="删除问题"><i class="fa-solid fa-trash-can"></i><span class="stsc-action-label">删除</span></button>
+                    <button class="menu_button stsc-small-button stsc-icon-action" type="button" data-action="move-question-up" title="上移" aria-label="上移" ${index === 0 ? 'disabled' : ''}>${actionIcon('up')}<span class="stsc-action-label">上移</span></button>
+                    <button class="menu_button stsc-small-button stsc-icon-action" type="button" data-action="move-question-down" title="下移" aria-label="下移" ${index === preset.questions.length - 1 ? 'disabled' : ''}>${actionIcon('down')}<span class="stsc-action-label">下移</span></button>
+                    <button class="menu_button stsc-small-button stsc-danger-button stsc-icon-action" type="button" data-action="delete-question" title="删除问题" aria-label="删除问题">${actionIcon('trash')}<span class="stsc-action-label">删除</span></button>
                 </div>
             </div>
         </div>`;
@@ -3790,9 +3843,9 @@ function renderPresetsTab() {
             <div class="stsc-section-title">自检启用状态</div>
             <div class="stsc-status-switch-grid">
                 <label class="checkbox_label"><span class="stsc-signal ${settings.generalEnabled ? 'is-on' : 'is-off'}"></span><input id="stsc_general_enabled" type="checkbox" ${settings.generalEnabled ? 'checked' : ''}> 通用自检${settings.generalEnabled ? '已启用' : '未启用'}</label>
-                <label class="checkbox_label"><span class="stsc-signal ${settings.characterEnabled ? 'is-on' : 'is-off'}"></span><input id="stsc_character_enabled" type="checkbox" ${settings.characterEnabled ? 'checked' : ''}> 角色自检${settings.characterEnabled ? '已启用' : '未启用'}</label>
+                <div class="stsc-help-label-row"><label class="checkbox_label"><span class="stsc-signal ${settings.characterEnabled ? 'is-on' : 'is-off'}"></span><input id="stsc_character_enabled" type="checkbox" ${settings.characterEnabled ? 'checked' : ''}> 角色自检${settings.characterEnabled ? '已启用' : '未启用'}</label> ${uiHelp("角色自检", `<p>通用与角色自检只在这里启用；插件总开关位于“插件设置”。</p>`)}</div>
             </div>
-            <div class="stsc-muted">通用与角色自检只在这里启用；插件总开关位于“插件设置”。</div>
+
         </div>
         <div class="stsc-preset-subtabs" role="tablist" aria-label="预设类型">
             <button type="button" class="stsc-preset-subtab ${kind === 'general' ? 'active' : ''}" data-preset-section="general">通用预设</button>
@@ -3800,20 +3853,20 @@ function renderPresetsTab() {
         </div>
 
         <div class="stsc-section">
-            <div class="stsc-section-title">${pageTitle}</div>
-            <div class="stsc-muted">${kind === 'general' ? '通用预设可在所有角色中持续生效；可以创建多套，但同一时间只选择一套作为当前通用预设。' : '角色预设创建后默认不绑定。打开角色卡聊天页面后，再手动绑定到当前角色。'}</div>
+            <div class="stsc-section-title">${pageTitle} ${uiHelp("使用说明", `<p>${kind === 'general' ? '通用预设可在所有角色中持续生效；可以创建多套，但同一时间只选择一套作为当前通用预设。' : '角色预设创建后默认不绑定。打开角色卡聊天页面后，再手动绑定到当前角色。'}</p><p>导出文件只包含预设名称、类型和问题设置，不包含角色绑定、聊天记录或自检结果。导入内容会先作为未保存更改加入插件。</p>`)}</div>
+
             <div class="stsc-preset-controls" style="margin-top:10px">
                 ${presets.length ? `<select id="${selectId}" class="text_pole stsc-preset-select" aria-label="${pageTitle}，可输入名称搜索">${presetOptions(kind, preset?.id, settings)}</select>` : '<div></div>'}
                 <div class="stsc-preset-action-toolbar" role="toolbar" aria-label="预设操作">
-                    <button class="menu_button stsc-compact-action" type="button" data-action="open-create-preset" data-kind="${kind}" title="新建预设" aria-label="新建预设"><i class="fa-solid fa-plus"></i><span class="stsc-action-label">新建预设</span></button>
-                    <button class="menu_button stsc-compact-action" type="button" data-action="copy-preset" title="复制预设" aria-label="复制预设" ${preset ? '' : 'disabled'}><i class="fa-solid fa-copy"></i><span class="stsc-action-label">复制</span></button>
-                    <button class="menu_button stsc-compact-action" type="button" data-action="export-preset" title="导出当前预设" aria-label="导出当前预设" ${preset ? '' : 'disabled'}><i class="fa-solid fa-file-export"></i><span class="stsc-action-label">导出</span></button>
-                    <button class="menu_button stsc-compact-action" type="button" data-action="import-preset" title="导入预设" aria-label="导入预设"><i class="fa-solid fa-file-import"></i><span class="stsc-action-label">导入</span></button>
-                    <button class="menu_button stsc-danger-button stsc-compact-action" type="button" data-action="delete-preset" title="删除预设" aria-label="删除预设" ${preset ? '' : 'disabled'}><i class="fa-solid fa-trash-can"></i><span class="stsc-action-label">删除</span></button>
+                    <button class="menu_button stsc-compact-action" type="button" data-action="open-create-preset" data-kind="${kind}" title="新建预设" aria-label="新建预设">${actionIcon('plus')}<span class="stsc-action-label">新建预设</span></button>
+                    <button class="menu_button stsc-compact-action" type="button" data-action="copy-preset" title="复制预设" aria-label="复制预设" ${preset ? '' : 'disabled'}>${actionIcon('copy')}<span class="stsc-action-label">复制</span></button>
+                    <button class="menu_button stsc-compact-action" type="button" data-action="export-preset" title="导出当前预设" aria-label="导出当前预设" ${preset ? '' : 'disabled'}>${actionIcon('export')}<span class="stsc-action-label">导出</span></button>
+                    <button class="menu_button stsc-compact-action" type="button" data-action="import-preset" title="导入预设" aria-label="导入预设">${actionIcon('import')}<span class="stsc-action-label">导入</span></button>
+                    <button class="menu_button stsc-danger-button stsc-compact-action" type="button" data-action="delete-preset" title="删除预设" aria-label="删除预设" ${preset ? '' : 'disabled'}>${actionIcon('trash')}<span class="stsc-action-label">删除</span></button>
                 </div>
                 <input id="stsc_preset_import_file" class="stsc-file-input" type="file" accept=".json,.stsc-preset.json,application/json" aria-label="选择要导入的自检预设文件">
             </div>
-            <div class="stsc-muted" style="margin-top:8px">导出文件只包含预设名称、类型和问题设置，不包含角色绑定、聊天记录或自检结果。导入内容会先作为未保存更改加入插件。</div>
+
             ${presetDetails}
         </div>
 
@@ -3864,7 +3917,7 @@ function renderReferencePlansDialog(id = '') {
     }).join('') || '<div class="stsc-empty">方案内还没有资料，可用下方加号添加。空方案生效时不发送任何参考资料。</div>';
     openDialog('资料方案', `<div class="stsc-reference-plans" data-editing-plan-id="${escapeHtml(plan?.id || '')}">
         <div class="stsc-muted">当前角色：${escapeHtml(character.name)}｜当前实际使用：${escapeHtml(effective?.name || '总资料库原有配置')}（按草稿预览）</div>
-        <div class="stsc-field"><label for="stsc_reference_plan_select">正在编辑的资料方案</label>
+        <div class="stsc-field"><div class="stsc-help-label-row"><label for="stsc_reference_plan_select">正在编辑的资料方案</label> ${uiHelp('资料方案怎么用', '<p>角色绑定优先于默认方案；没有方案时沿用总库原有配置。选择方案只切换编辑，不自动应用。</p><p>方案内开关、排序及自检问答独立于总库的启停和角色范围；内容仍共用原资料，请到总库编辑。</p><p>共享同一方案的角色会共用其勾选配置；需要不同配置请另建方案。移出资料不会删除总库原资料。</p>')}</div>
             <select id="stsc_reference_plan_select" class="text_pole" ${plan ? '' : 'disabled'}>${options || '<option>暂无方案</option>'}</select></div>
         <div class="stsc-toolbar"><button class="menu_button" type="button" data-plan-action="new">＋ 创建资料方案</button></div>
         ${plan ? `<div class="stsc-field"><label for="stsc_reference_plan_name">方案名称</label>
@@ -3880,8 +3933,7 @@ function renderReferencePlansDialog(id = '') {
             <div class="stsc-plan-entries">${entries}</div>
             <button class="menu_button" type="button" data-plan-action="add">＋ 添加资料</button>` : '<div class="stsc-empty">创建方案后，可以组合资料并绑定角色。</div>'}
         <div class="stsc-toolbar"><button class="menu_button" type="button" data-plan-action="clear-default" ${settings.defaultReferencePlanId ? '' : 'disabled'}>取消默认方案，恢复总库配置</button></div>
-        <div class="stsc-muted">角色绑定优先于默认方案；没有方案时沿用总库原有配置。选择方案只切换编辑，不自动应用。方案内开关、排序及自检问答独立于总库的启停和角色范围；内容仍共用原资料，请到总库编辑。</div>
-        <div class="stsc-muted">共享同一方案的角色会共用其勾选配置；需要不同配置请另建方案。所有修改（含绑定）点击“保存全部更改”或管理器顶部“保存更改”后生效，关闭弹窗不会自动保存。</div>
+        <div class="stsc-muted">修改与绑定需要保存；关闭弹窗不会自动保存。</div>
     </div>`, '<button class="menu_button" type="button" data-dialog-action="cancel">返回资料库</button><button class="menu_button stsc-primary-button" type="button" data-plan-action="save">保存全部更改</button>');
     referencePlanDialogState = { mode: 'edit', id: plan?.id || '' };
     $('#stsc_dialog_body').scrollTop(scroll || 0);
@@ -4052,8 +4104,8 @@ function renderReferencesTab() {
                         <span>${reference.enabled ? '已启用' : '未启用'}</span>
                     </label>
                     <div class="stsc-reference-order-actions">
-                        <button class="menu_button stsc-small-button stsc-icon-action" type="button" data-action="move-reference-up" title="上移资料及自检问题" aria-label="上移资料及自检问题" ${index === 0 ? 'disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i><span class="stsc-action-label">上移</span></button>
-                        <button class="menu_button stsc-small-button stsc-icon-action" type="button" data-action="move-reference-down" title="下移资料及自检问题" aria-label="下移资料及自检问题" ${index === items.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i><span class="stsc-action-label">下移</span></button>
+                        <button class="menu_button stsc-small-button stsc-icon-action" type="button" data-action="move-reference-up" title="上移资料及自检问题" aria-label="上移资料及自检问题" ${index === 0 ? 'disabled' : ''}>${actionIcon('up')}<span class="stsc-action-label">上移</span></button>
+                        <button class="menu_button stsc-small-button stsc-icon-action" type="button" data-action="move-reference-down" title="下移资料及自检问题" aria-label="下移资料及自检问题" ${index === items.length - 1 ? 'disabled' : ''}>${actionIcon('down')}<span class="stsc-action-label">下移</span></button>
                     </div>
                 </div>
 
@@ -4066,13 +4118,13 @@ function renderReferencesTab() {
                             <div class="stsc-dialog-error" data-reference-name-error></div>
                         </div>
                         <div class="stsc-field">
-                            <label>资料类型</label>
+                            <div class="stsc-help-label-row"><label>资料类型</label> ${uiHelp("资料类型", `<p>${escapeHtml(referencePositionHint(reference))}</p>`)}</div>
                             <select class="text_pole" data-reference-field="type">
                                 <option value="style" ${reference.type === 'style' ? 'selected' : ''}>文风</option>
                                 <option value="restriction" ${reference.type === 'restriction' ? 'selected' : ''}>限制</option>
                                 <option value="other" ${reference.type === 'other' ? 'selected' : ''}>其他</option>
                             </select>
-                            <div class="stsc-muted">${escapeHtml(referencePositionHint(reference))}</div>
+
                         </div>
                     </div>
 
@@ -4098,8 +4150,8 @@ function renderReferencesTab() {
                     </div>
 
                     <div class="stsc-section stsc-reference-injection-section">
-                        <div class="stsc-section-title">注入设置</div>
-                        <div class="stsc-muted">创建时已按“${config.label}”自动选择推荐位置，仍可手动调整。</div>
+                        <div class="stsc-section-title">注入设置 ${uiHelp("注入设置", `<p>创建时已按“${config.label}”自动选择推荐位置，仍可手动调整。</p>`)}</div>
+
                         <div class="stsc-grid-3" style="margin-top:9px">
                             <div class="stsc-field">
                                 <label>注入位置</label>
@@ -4131,15 +4183,15 @@ function renderReferencesTab() {
                         </label>
                         <div class="stsc-muted">${questionDisabled ? '请先启用这个资料库，才能启用对应的自检问题。' : '启用后，AI 会先看到资料内容，再回答下面的自检问题。'}</div>
                         <div class="stsc-field" style="margin-top:8px">
-                            <label>自动生成的自检问题（可修改）</label>
+                            <div class="stsc-help-label-row"><label>自动生成的自检问题（可修改）</label> ${uiHelp("自动生成的自检问题（可修改）", `<p>可使用 {{name}} 代表资料库名称。该问题固定要求提供依据。</p>`)}</div>
                             <textarea class="text_pole" data-reference-field="autoQuestion">${escapeHtml(reference.autoQuestion)}</textarea>
-                            <div class="stsc-muted">可使用 {{name}} 代表资料库名称。该问题固定要求提供依据。</div>
+
                         </div>
                     </div>
 
                     <div class="stsc-button-row stsc-reference-danger-row">
-                        <button class="menu_button stsc-compact-action" type="button" data-action="export-reference" title="导出这个资料库" aria-label="导出这个资料库"><i class="fa-solid fa-file-export"></i><span class="stsc-action-label">导出资料库</span></button>
-                        <button class="menu_button stsc-danger-button stsc-compact-action" type="button" data-action="delete-reference" title="删除这个资料库" aria-label="删除这个资料库"><i class="fa-solid fa-trash-can"></i><span class="stsc-action-label">删除资料库</span></button>
+                        <button class="menu_button stsc-compact-action" type="button" data-action="export-reference" title="导出这个资料库" aria-label="导出这个资料库">${actionIcon('export')}<span class="stsc-action-label">导出资料库</span></button>
+                        <button class="menu_button stsc-danger-button stsc-compact-action" type="button" data-action="delete-reference" title="删除这个资料库" aria-label="删除这个资料库">${actionIcon('trash')}<span class="stsc-action-label">删除资料库</span></button>
                     </div>
                 </div>
             </div>`;
@@ -4157,23 +4209,23 @@ function renderReferencesTab() {
 
     $('#stsc_tab_references').html(`
         <div class="stsc-section">
-            <div class="stsc-section-title">参考资料库</div>
+            <div class="stsc-section-title">参考资料库 ${uiHelp("参考资料库", `<p>像世界书一样保存文风、强制限制或其他长期资料。所有资料默认折叠；只有启用资料库后，才能开启它对应的自检问题。</p><p>使用每条资料右侧的上移／下移调整顺序，关联自检问题会同步排序；点击“保存更改”后生效。不改变通用、角色与资料问题的分组顺序。</p><p>绑定资料方案后，资料启停、顺序与自检问答按方案配置生效；下面总库的启停与角色范围仅在未使用方案时生效，内容编辑仍会同步到所有方案。</p><p>支持导入单个资料库或一次导入整个资料库合集。导入内容默认保持关闭，角色绑定不会随文件导入；请展开检查后再手动启用。</p>`)}</div>
             <div class="stsc-toolbar"><button class="menu_button" type="button" data-action="open-reference-plans">资料方案</button>
                 <span class="stsc-muted">当前使用：${escapeHtml(getEffectiveReferencePlan(settings)?.name || '总资料库原有配置')}</span></div>
-            <div class="stsc-muted">像世界书一样保存文风、强制限制或其他长期资料。所有资料默认折叠；只有启用资料库后，才能开启它对应的自检问题。</div>
-            <div class="stsc-muted">使用每条资料右侧的上移／下移调整顺序，关联自检问题会同步排序；点击“保存更改”后生效。不改变通用、角色与资料问题的分组顺序。</div>
-            <div class="stsc-muted">绑定资料方案后，资料启停、顺序与自检问答按方案配置生效；下面总库的启停与角色范围仅在未使用方案时生效，内容编辑仍会同步到所有方案。</div>
+
+
+
             <div class="stsc-toolbar stsc-reference-action-toolbar" style="margin-top:9px">
                 <button class="menu_button" type="button" data-reference-group-action="new">新建分组</button>
-                <button class="menu_button stsc-compact-action" type="button" data-action="open-create-reference" title="新建资料库" aria-label="新建资料库"><i class="fa-solid fa-plus"></i><span class="stsc-action-label">新建资料库</span></button>
-                <button class="menu_button stsc-compact-action" type="button" data-action="batch-export-references" title="批量导出资料库" aria-label="批量导出资料库" ${settings.references.length ? '' : 'disabled'}><i class="fa-solid fa-box-archive"></i><span class="stsc-action-label">批量导出</span></button>
-                <button class="menu_button stsc-compact-action" type="button" data-action="import-reference" title="导入资料库或资料库合集" aria-label="导入资料库或资料库合集"><i class="fa-solid fa-file-import"></i><span class="stsc-action-label">导入资料库</span></button>
+                <button class="menu_button stsc-compact-action" type="button" data-action="open-create-reference" title="新建资料库" aria-label="新建资料库">${actionIcon('plus')}<span class="stsc-action-label">新建资料库</span></button>
+                <button class="menu_button stsc-compact-action" type="button" data-action="batch-export-references" title="批量导出资料库" aria-label="批量导出资料库" ${settings.references.length ? '' : 'disabled'}>${actionIcon('archive')}<span class="stsc-action-label">批量导出</span></button>
+                <button class="menu_button stsc-compact-action" type="button" data-action="import-reference" title="导入资料库或资料库合集" aria-label="导入资料库或资料库合集">${actionIcon('import')}<span class="stsc-action-label">导入资料库</span></button>
                 <button class="menu_button" type="button" data-action="import-reference-source">从预设／世界书导入</button>
                 <input id="stsc_reference_import_file" class="stsc-file-input" type="file" accept=".json,.stsc-reference.json,.stsc-references.json,application/json" aria-label="选择要导入的参考资料库文件或合集文件">
             </div>
-            <div class="stsc-muted" style="margin-top:8px">支持导入单个资料库或一次导入整个资料库合集。导入内容默认保持关闭，角色绑定不会随文件导入；请展开检查后再手动启用。</div>
-            <div class="stsc-field stsc-reference-group-filter"><label for="stsc_reference_group_filter">查看分组</label><select id="stsc_reference_group_filter" class="text_pole"><option value="*" ${referenceGroupFilter === null ? 'selected' : ''}>全部分组</option>${referenceGroupOptions(referenceGroupFilter, settings)}</select></div>
-            <div class="stsc-muted">分组仅用于整理，不决定启用状态或发送顺序。条目上移／下移在组内调整；资料方案仍使用自己的顺序。删除分组只把资料移回默认分组。分组修改需点击顶部“保存更改”。</div>
+
+            <div class="stsc-field stsc-reference-group-filter"><div class="stsc-help-label-row"><label for="stsc_reference_group_filter">查看分组</label> ${uiHelp("查看分组", `<p>分组仅用于整理，不决定启用状态或发送顺序。条目上移／下移在组内调整；资料方案仍使用自己的顺序。删除分组只把资料移回默认分组。分组修改需点击顶部“保存更改”。</p>`)}</div><select id="stsc_reference_group_filter" class="text_pole"><option value="*" ${referenceGroupFilter === null ? 'selected' : ''}>全部分组</option>${referenceGroupOptions(referenceGroupFilter, settings)}</select></div>
+
             <div class="stsc-reference-list">${references}</div>
         </div>
     `);
@@ -4200,10 +4252,10 @@ function renderTemporaryTab() {
                 </div>
                 <div class="stsc-temp-body stsc-collapsible-body">
                     <div class="stsc-field"><label>指令名称</label><input class="text_pole" data-temp-field="name" type="text" value="${escapeHtml(instruction.name)}"></div>
-                    <div class="stsc-field" style="margin-top:8px"><label>发送给 AI 的指令内容</label><textarea class="text_pole stsc-textarea" data-temp-field="content">${escapeHtml(instruction.content)}</textarea></div>
-                    <div class="stsc-muted" style="margin-top:8px">可在本条右侧直接选择关闭、临时一轮或常开，点击顶部“保存更改”后生效。临时一轮在下一次生成开始后自动关闭；常开持续用于之后的生成，不改变已经开始的本轮请求。</div>
+                    <div class="stsc-field" style="margin-top:8px"><div class="stsc-help-label-row"><label>发送给 AI 的指令内容</label> ${uiHelp("发送给 AI 的指令内容", `<p>可在本条右侧直接选择关闭、临时一轮或常开，点击顶部“保存更改”后生效。临时一轮在下一次生成开始后自动关闭；常开持续用于之后的生成，不改变已经开始的本轮请求。</p>`)}</div><textarea class="text_pole stsc-textarea" data-temp-field="content">${escapeHtml(instruction.content)}</textarea></div>
+
                     <div class="stsc-card-actions stsc-collapsible-actions">
-                        <button class="menu_button stsc-small-button stsc-danger-button stsc-icon-action" type="button" data-action="delete-temp" title="删除指令" aria-label="删除指令"><i class="fa-solid fa-trash-can"></i><span class="stsc-action-label">删除指令</span></button>
+                        <button class="menu_button stsc-small-button stsc-danger-button stsc-icon-action" type="button" data-action="delete-temp" title="删除指令" aria-label="删除指令">${actionIcon('trash')}<span class="stsc-action-label">删除指令</span></button>
                     </div>
                 </div>
             </div>`;
@@ -4212,14 +4264,30 @@ function renderTemporaryTab() {
 
     $('#stsc_tab_temporary').html(`
         <div class="stsc-section">
-            <div class="stsc-section-title">快捷指令库</div>
-            <div class="stsc-muted">直接在每条指令右侧选择关闭、临时一轮或常开，无需打开悬浮窗；修改后点击顶部“保存更改”。悬浮窗仍可快捷切换并立即保存状态。点击横条展开编辑内容。</div>
+            <div class="stsc-section-title">快捷指令库 ${uiHelp("快捷指令库", `<p>直接在每条指令右侧选择关闭、临时一轮或常开，无需打开悬浮窗；修改后点击顶部“保存更改”。悬浮窗仍可快捷切换并立即保存状态。点击横条展开编辑内容。</p>`)}</div>
+
             <div class="stsc-toolbar" style="margin-top:9px">
                 <button class="menu_button" data-action="add-temp">＋ 新建快捷指令</button>
             </div>
             <div class="stsc-instruction-list">${instructions}</div>
         </div>
     `);
+}
+
+// Explanations remain next to their controls without occupying the working area.
+// Only escaped, renderer-owned markup goes in these inert templates (never settings or keys).
+function uiHelp(title, bodyHtml) {
+    return `<span class="stsc-inline-help"><button class="stsc-help-button" type="button" data-ui-help aria-haspopup="dialog" aria-label="${escapeHtml(title)}：查看说明" title="查看说明">?</button><template data-ui-help-content><h3>${escapeHtml(title)}</h3>${bodyHtml}</template></span>`;
+}
+
+function openUiHelp(button) {
+    const template = button.nextElementSibling;
+    const dialog = document.getElementById('stsc_help_dialog');
+    if (!template?.content || !dialog || dialog.open) return;
+    const body = document.getElementById('stsc_help_body');
+    body.replaceChildren(template.content.cloneNode(true));
+    applyTheme();
+    dialog.showModal();
 }
 
 function renderSettingsTab() {
@@ -4231,41 +4299,14 @@ function renderSettingsTab() {
     const modelOptions = dualApiModelOptionsHtml(dual);
     const apiTest = dualApiConnectionTestResult?.signature === apiTestSignature(dual) ? dualApiConnectionTestResult : null;
     $('#stsc_tab_settings').html(`
-        ${devMigrationSettingsHtml()}
-        <div class="stsc-section">
-            <div class="stsc-section-title">更新提示</div>
-            <label class="checkbox_label"><input id="stsc_update_notices_enabled" type="checkbox" ${settings.updateNotice?.enabled !== false ? 'checked' : ''}> 开启更新提示</label>
-            <div class="stsc-muted">开启：每个新版本主动弹窗提示一次；未更新前，魔法棒入口和左上角版本号持续显示红点。</div>
-            <div class="stsc-muted">关闭：不主动弹窗；两个入口各提示一次，点击对应入口后该红点消失，刷新也不再提示同一版本。下个新版本重新提示。</div>
-            <div class="stsc-muted">保存更改后生效。关闭提醒不会关闭更新检查，仍可点击版本号手动查看和更新。</div>
-        </div>
-        <div class="stsc-section">
-            <div class="stsc-section-title">运行状态</div>
-            <div class="stsc-status-lights">
-                <span><i class="stsc-signal ${settings.enabled ? 'is-on' : 'is-off'}"></i>插件${settings.enabled ? '已启用' : '未启用'}</span>
-                <span><i class="stsc-signal ${settings.generalEnabled ? 'is-on' : 'is-off'}"></i>通用自检${settings.generalEnabled ? '已启用' : '未启用'}</span>
-                <span><i class="stsc-signal ${settings.characterEnabled ? 'is-on' : 'is-off'}"></i>角色自检${settings.characterEnabled ? '已启用' : '未启用'}</span>
-                <span><i class="stsc-signal ${settings.mode === 'dual_api' ? 'is-on' : 'is-na'}"></i>${settings.mode === 'dual_api' ? '双API模式' : '单API模式'}</span>
-                <span id="stsc_api_test_status"><i class="stsc-signal ${apiTest ? (apiTest.ok ? 'is-on' : 'is-off') : 'is-na'}"></i>${apiTest ? (apiTest.ok ? '自检API已通过连接测试' : '自检API连接测试失败') : '自检API尚未测试'}</span>
-                <span><i class="stsc-signal ${settings.mode === 'dual_api' ? (dual.transformFormat ? 'is-on' : 'is-off') : 'is-na'}"></i>强力规范转化</span>
-                <span><i class="stsc-signal ${settings.mode === 'dual_api' ? (dual.previousReview ? 'is-on' : 'is-off') : 'is-na'}"></i>上一轮复盘</span>
-            </div>
-        </div>
+
+
+
         <div class="stsc-section">
             <div class="stsc-section-title">运行方式</div>
             <label class="checkbox_label"><input id="stsc_setting_enabled" type="checkbox" ${settings.enabled ? 'checked' : ''}> 启用插件</label>
             <div style="margin-top:10px">
-                <div class="stsc-field"><label>生成模式</label><select id="stsc_setting_mode" class="text_pole">
-                    <option value="single" ${settings.mode === 'single' ? 'selected' : ''}>单API调用：自检与正文一次生成（现有模式）</option>
-                    <option value="dual_api" ${settings.mode === 'dual_api' ? 'selected' : ''}>双API调用：插件API自检，酒馆主API写正文</option>
-                </select>
-                <div class="stsc-mode-help">
-                    ${settings.mode === 'single' ? '当前模式不变：由酒馆主API在同一次回复中完成自检和正文。' : ''}
-                    ${settings.mode === 'dual_api' ? '插件API只负责回答自检；结果会在下一阶段交给酒馆主API生成正文。' : ''}
-                </div></div>
-            </div>
-            <div class="stsc-dual-branch-card" style="margin-top:12px">
-                <div class="stsc-dual-branch-grid">
+                <div class="stsc-field"><div class="stsc-help-label-row"><label>生成模式</label> ${uiHelp('单API与双API怎么选', `<div class="stsc-dual-branch-grid">
                     <div class="stsc-dual-branch ${settings.mode === 'single' ? 'is-active' : ''}">
                         <b>单API调用（默认）</b>
                         <span><b>优点：</b>速度快、省额度，同一模型连续完成自检和正文，角色与文风通常更自然。</span>
@@ -4276,19 +4317,35 @@ function renderSettingsTab() {
                         <span><b>优点：</b>自检与正文分工，复杂规则、关系阶段和固定格式通常更稳定，也更方便查看与排查。</span>
                         <span><b>不足：</b>会增加一次调用与等待；自检模型判断错误时，也可能把错误规则传给正文模型。</span>
                     </div>
-                </div>
-                <div class="stsc-muted" style="margin-top:8px">日常聊天或更重视自然演绎时可用单API；规则较多、经常漏格式或关系跳级时可用双API。</div>
+                </div><p>单API一次生成；双API会增加一次自检调用与等待。按需要选择，不必同时使用。</p>`)}</div><select id="stsc_setting_mode" class="text_pole">
+                    <option value="single" ${settings.mode === 'single' ? 'selected' : ''}>单API · 一次生成</option>
+                    <option value="dual_api" ${settings.mode === 'dual_api' ? 'selected' : ''}>双API · 独立自检</option>
+                </select>
+                <div class="stsc-mode-help">${settings.mode === 'single' ? '自检与正文一次生成' : '先由副API自检，再由主API写正文'}</div></div>
             </div>
+
         </div>
 
+        <details class="stsc-section stsc-disclosure stsc-runtime-details">
+            <summary class="stsc-section-title">运行状态</summary>
+            <div class="stsc-status-lights">
+                <span><i class="stsc-signal ${settings.enabled ? 'is-on' : 'is-off'}"></i>插件${settings.enabled ? '已启用' : '未启用'}</span>
+                <span><i class="stsc-signal ${settings.generalEnabled ? 'is-on' : 'is-off'}"></i>通用自检${settings.generalEnabled ? '已启用' : '未启用'}</span>
+                <span><i class="stsc-signal ${settings.characterEnabled ? 'is-on' : 'is-off'}"></i>角色自检${settings.characterEnabled ? '已启用' : '未启用'}</span>
+                <span><i class="stsc-signal ${settings.mode === 'dual_api' ? 'is-on' : 'is-na'}"></i>${settings.mode === 'dual_api' ? '双API模式' : '单API模式'}</span>
+                <span id="stsc_api_test_status"><i class="stsc-signal ${apiTest ? (apiTest.ok ? 'is-on' : 'is-off') : 'is-na'}"></i>${apiTest ? (apiTest.ok ? '自检API已通过连接测试' : '自检API连接测试失败') : '自检API尚未测试'}</span>
+                <span><i class="stsc-signal ${settings.mode === 'dual_api' ? (dual.transformFormat ? 'is-on' : 'is-off') : 'is-na'}"></i>强力规范转化</span>
+                <span><i class="stsc-signal ${settings.mode === 'dual_api' ? (dual.previousReview ? 'is-on' : 'is-off') : 'is-na'}"></i>上一轮复盘</span>
+            </div>
+        </details>
         <div id="stsc_dual_api_section" class="stsc-section stsc-dual-api-section ${dualVisible ? '' : 'stsc-hidden'}">
             <div class="stsc-section-title stsc-section-title-row">
-                <span>双API调用设置</span>
+                <span>双API调用设置 ${uiHelp('双API调用流程', `<div class="stsc-dev-notice">
+                双API核心流程已启用：每次生成会先消耗一次自检API调用，再把自检结果临时交给酒馆主API生成正文。可选择开启上一轮复盘和强力规范。
+            </div>`)}</span>
                 <span class="stsc-dev-pill">独立自检</span>
             </div>
-            <div class="stsc-dev-notice">
-                双API核心流程已启用：每次生成会先消耗一次自检API调用，再把自检结果临时交给酒馆主API生成正文。可选择开启上一轮复盘和强力规范。
-            </div>
+
 
             <div class="stsc-dual-branch-card stsc-api-profiles" style="margin-top:12px">
                 <div class="stsc-section-title">保存的API配置</div>
@@ -4301,7 +4358,7 @@ function renderSettingsTab() {
                         </select>
                     </div>
                     <div class="stsc-field">
-                        <label for="stsc_api_profile_name">配置名称</label>
+                        <div class="stsc-help-label-row"><label for="stsc_api_profile_name">配置名称</label> ${uiHelp("配置名称", `<p>每套配置保存接口、Key、模型和请求参数。修改或切换时记住当前配置；点击顶部“保存更改”后长期保留，放弃更改则恢复原配置。密钥仅保存在酒馆设置中。</p>`)}</div>
                         <input id="stsc_api_profile_name" class="text_pole" type="text" maxlength="80" autocomplete="off" placeholder="例如：日常自检、备用接口" value="${escapeHtml(activeProfile?.name || '')}">
                     </div>
                 </div>
@@ -4310,25 +4367,25 @@ function renderSettingsTab() {
                     <button class="menu_button" type="button" data-action="rename-api-profile" ${!activeProfile ? 'disabled' : ''}>重命名</button>
                     <button class="menu_button stsc-danger-button" type="button" data-action="delete-api-profile" ${!activeProfile ? 'disabled' : ''}>删除配置</button>
                 </div>
-                <div class="stsc-muted">每套配置保存接口、Key、模型和请求参数。修改或切换时记住当前配置；点击顶部“保存更改”后长期保留，放弃更改则恢复原配置。密钥仅保存在酒馆设置中。</div>
+
             </div>
 
             <div class="stsc-field" style="margin-top:12px">
-                <label for="stsc_dual_provider">自检 API 供应商</label>
+                <div class="stsc-help-label-row"><label for="stsc_dual_provider">自检 API 供应商</label> ${uiHelp("自检 API 供应商", `<p>${escapeHtml(getProvider(dual).hint)}</p><p>切换供应商会清空当前密钥、模型和可选请求参数，保留附加提示词，保存后生效。不会自动发送连接请求。</p>`)}</div>
                 <select id="stsc_dual_provider" class="text_pole">
                     ${Object.entries(API_PROVIDERS).map(([id, provider]) => `<option value="${id}" ${providerId(dual.provider) === id ? 'selected' : ''}>${escapeHtml(provider.name)}</option>`).join('')}
                 </select>
-                <div class="stsc-muted">${escapeHtml(getProvider(dual).hint)}</div>
-                <div class="stsc-muted">切换供应商会清空当前密钥、模型和可选请求参数，保留附加提示词，保存后生效。不会自动发送连接请求。</div>
+
+
             </div>
             <div class="stsc-grid-2" style="margin-top:12px">
                 <div class="stsc-field">
-                    <label>自检API接口地址</label>
+                    <div class="stsc-help-label-row"><label>自检API接口地址</label> ${uiHelp("自检API接口地址", `<p>保留供应商给出的完整基础路径，不要统一改成 /v1。不要在地址里包含密钥。</p>`)}</div>
                     <input id="stsc_dual_endpoint" class="text_pole" type="text" autocomplete="off" placeholder="例如：https://example.com/v1" value="${escapeHtml(dual.endpoint)}">
-                    <div class="stsc-muted">保留供应商给出的完整基础路径，不要统一改成 /v1。不要在地址里包含密钥。</div>
+
                 </div>
                 <div class="stsc-field">
-                    <label>自检模型</label>
+                    <div class="stsc-help-label-row"><label>自检模型</label> ${uiHelp("自检模型", `<p>支持手动填写；刷新列表不会覆盖已填模型。Plan 的模型请按套餐控制台填写。</p>`)}</div>
                     <input id="stsc_dual_model_manual" class="text_pole" type="text" autocomplete="off" placeholder="填写控制台中的模型 ID" value="${escapeHtml(dual.model)}">
                     <div class="stsc-model-row">
                         <select id="stsc_dual_model" class="text_pole" ${dualApiModels.length && !dualApiModelsLoading ? '' : 'disabled'}>
@@ -4337,23 +4394,23 @@ function renderSettingsTab() {
                         <button id="stsc_refresh_models" class="menu_button stsc-small-button" type="button" ${normalizeDualApiBaseUrl(dual.endpoint) && getProvider(dual).models && !dualApiModelsLoading ? '' : 'disabled'}>${dualApiModelsLoading ? '获取中…' : '刷新模型'}</button>
                     </div>
                     <div id="stsc_dual_model_status" class="stsc-muted stsc-model-status ${dualApiModelsError ? 'stsc-model-status-error' : ''} ${dualApiModels.length && !dualApiModelsError ? 'stsc-model-status-success' : ''}">${escapeHtml(dualApiModelStatusText(dual))}</div>
-                    <div class="stsc-muted">支持手动填写；刷新列表不会覆盖已填模型。Plan 的模型请按套餐控制台填写。</div>
+
                 </div>
             </div>
 
             <div class="stsc-field" style="margin-top:10px">
-                <label>API密钥</label>
+                <div class="stsc-help-label-row"><label>API密钥</label> ${uiHelp("API密钥", `<p>密钥保存在当前酒馆的插件设置中，不会写入导出的预设或资料库文件。</p><p>仅发送一句测试文字，不发送附加提示词、角色卡和聊天记录；会产生少量 API 用量。测试使用当前表单参数，不自动保存。</p>`)}</div>
                 <div class="stsc-secret-row">
                     <input id="stsc_dual_api_key" class="text_pole" type="password" autocomplete="new-password" placeholder="sk-…" value="${escapeHtml(dual.apiKey)}">
                     <button id="stsc_toggle_api_key" class="menu_button stsc-small-button" type="button">显示</button>
                 </div>
-                <div class="stsc-muted">密钥保存在当前酒馆的插件设置中，不会写入导出的预设或资料库文件。</div>
-                <button id="stsc_test_api_connection" class="menu_button" type="button" ${dualApiConnectionTestBusy ? 'disabled' : ''}>${dualApiConnectionTestBusy ? '测试中…' : '测试连接'}</button>
-                <div class="stsc-muted">仅发送一句测试文字，不发送附加提示词、角色卡和聊天记录；会产生少量 API 用量。测试使用当前表单参数，不自动保存。</div>
+
+                <button id="stsc_test_api_connection" class="menu_button" type="button" ${dualApiConnectionTestBusy ? 'disabled' : ''}>${dualApiConnectionTestBusy ? '测试中…' : '测试连接（少量用量）'}</button>
+
             </div>
 
-            <div class="stsc-dual-branch-card" style="margin-top:12px">
-                <div class="stsc-section-title">模型请求参数（可选）</div>
+            <details class="stsc-dual-branch-card stsc-advanced-settings">
+                <summary class="stsc-section-title">模型请求参数（可选）</summary>
                 <div class="stsc-grid-3">
                     <div class="stsc-field">
                         <label for="stsc_dual_temperature">温度 Temperature</label>
@@ -4364,42 +4421,45 @@ function renderSettingsTab() {
                         <input id="stsc_dual_top_p" class="text_pole" type="number" min="0" max="1" step="any" placeholder="供应商默认" value="${escapeHtml(dual.topP ?? '')}">
                     </div>
                     <div class="stsc-field">
-                        <label for="stsc_dual_reasoning_effort">思考强度</label>
+                        <div class="stsc-help-label-row"><label for="stsc_dual_reasoning_effort">思考强度</label> ${uiHelp("思考强度", `<p>留空表示不发送该参数。温度影响随机性，Top P 影响候选范围，通常只调其中一个；它们不等于思考预算。部分 GPT 推理模型和新版 Claude 不接受采样参数，遇到参数错误请先留空。</p><p>${dual.provider === 'gemini'
+                    ? 'Google 官方地址选择思考档位后，生成请求改走 Google 官方 OpenAI 兼容接口；默认档仍走原生接口。第三方原生代理请保留默认，或自行配置其兼容地址。低档不等于关闭思考。'
+                    : reasoningOptions(dual).length
+                        ? '思考档位通过 reasoning_effort 发送；仅支持该字段的模型／中转有效，不支持时请选默认。'
+                        : '此供应商暂不提供思考档位透传，使用供应商默认；不会发送无效档位。'}</p>`)}</div>
                         <select id="stsc_dual_reasoning_effort" class="text_pole" ${reasoningOptions(dual).length ? '' : 'disabled'}>
                             <option value="">供应商默认</option>
                             ${reasoningOptions(dual).map(value => `<option value="${value}" ${dual.reasoningEffort === value ? 'selected' : ''}>${({ low: '低', medium: '中', high: '高' })[value]}</option>`).join('')}
                         </select>
                     </div>
                 </div>
-                <div class="stsc-muted">留空表示不发送该参数。温度影响随机性，Top P 影响候选范围，通常只调其中一个；它们不等于思考预算。部分 GPT 推理模型和新版 Claude 不接受采样参数，遇到参数错误请先留空。</div>
-                <div class="stsc-muted">${dual.provider === 'gemini'
-                    ? 'Google 官方地址选择思考档位后，生成请求改走 Google 官方 OpenAI 兼容接口；默认档仍走原生接口。第三方原生代理请保留默认，或自行配置其兼容地址。低档不等于关闭思考。'
-                    : reasoningOptions(dual).length
-                        ? '思考档位通过 reasoning_effort 发送；仅支持该字段的模型／中转有效，不支持时请选默认。'
-                        : '此供应商暂不提供思考档位透传，使用供应商默认；不会发送无效档位。'}</div>
-                <button id="stsc_dual_reset_parameters" class="menu_button stsc-small-button" type="button">恢复默认参数（8192 Token）</button>
-            </div>
 
-            <div class="stsc-field" style="margin-top:12px">
-                <label for="stsc_dual_preamble">前置附加提示词（可选）</label>
+
+                <button id="stsc_dual_reset_parameters" class="menu_button stsc-small-button" type="button">恢复默认参数（8192 Token）</button>
+            </details>
+
+            <details class="stsc-dual-branch-card stsc-advanced-settings">
+                <summary class="stsc-section-title">附加提示词（可选）</summary>
+            <div class="stsc-field">
+                <div class="stsc-help-label-row"><label for="stsc_dual_preamble">前置附加提示词（可选）</label> ${uiHelp("前置附加提示词（可选）", `<p>默认留空，仅放在副 API 自检系统提示的开头，不直接发送给正文 API。不内置破限词，也不保证解除供应商限制；请勿填写密钥，勿要求改变插件的 XML 输出格式。</p>`)}</div>
                 <textarea id="stsc_dual_preamble" class="text_pole" rows="5" placeholder="可填写自检模型的补充要求；不需要时留空。">${escapeHtml(dual.preamble || '')}</textarea>
-                <div class="stsc-muted">默认留空，仅放在副 API 自检系统提示的开头，不直接发送给正文 API。不内置破限词，也不保证解除供应商限制；请勿填写密钥，勿要求改变插件的 XML 输出格式。</div>
+
             </div>
+            </details>
 
             <div class="stsc-grid-3" style="margin-top:10px">
                 <div class="stsc-field">
-                    <label for="stsc_dual_max_tokens">自检最大回复长度</label>
+                    <div class="stsc-help-label-row"><label for="stsc_dual_max_tokens">自检最大回复长度</label> ${uiHelp("自检最大回复长度", `<p>单位：Token，默认8192。思考模型可能把思考与最终回答合计在内；提高上限可能增加用量。已有自定义值保留。</p>`)}</div>
                     <input id="stsc_dual_max_tokens" class="text_pole" type="number" min="256" max="12000" step="128" value="${Math.round(dual.maxTokens)}">
-                    <div class="stsc-muted">单位：Token，默认8192。思考模型可能把思考与最终回答合计在内；提高上限可能增加用量。已有自定义值保留。</div>
+
                 </div>
                 <div class="stsc-field">
-                    <label>自检API读取聊天范围</label>
+                    <div class="stsc-help-label-row"><label>自检API读取聊天范围</label> ${uiHelp("自检API读取聊天范围", `<p>“一轮”指一组用户消息与AI回复；当前用户刚发送的消息会额外加入。</p>`)}</div>
                     <select id="stsc_dual_context_mode" class="text_pole">
                         <option value="recent5" ${dual.contextMode === 'recent5' ? 'selected' : ''}>最近5轮（默认）</option>
                         <option value="custom" ${dual.contextMode === 'custom' ? 'selected' : ''}>自定义轮数</option>
                         <option value="all" ${dual.contextMode === 'all' ? 'selected' : ''}>全部聊天</option>
                     </select>
-                    <div class="stsc-muted">“一轮”指一组用户消息与AI回复；当前用户刚发送的消息会额外加入。</div>
+
                 </div>
                 <div id="stsc_dual_custom_turns_wrap" class="stsc-field ${customTurnsVisible ? '' : 'stsc-field-disabled'}">
                     <label>自定义轮数</label>
@@ -4407,38 +4467,35 @@ function renderSettingsTab() {
                 </div>
             </div>
 
-            <label class="checkbox_label" style="margin-top:12px">
+            <div class="stsc-help-label-row" style="margin-top:12px"><label class="checkbox_label">
                 <input id="stsc_dual_stream" type="checkbox" ${dual.stream !== false ? 'checked' : ''}>
-                独立自检API使用流式请求（推荐）
-            </label>
-            <div class="stsc-muted">默认开启，可随API配置保存。边接收边等待，完整接收后才提交自检结论；不是逐字显示答案。不支持流式的接口可关闭。</div>
+                独立自检API使用流式请求（推荐）</label> ${uiHelp("独立自检API使用流式请求（推荐）", `<p>默认开启，可随API配置保存。边接收边等待，完整接收后才提交自检结论；不是逐字显示答案。不支持流式的接口可关闭。</p>`)}</div>
+
 
             <div class="stsc-grid-2" style="margin-top:10px">
                 <div class="stsc-field">
-                    <label>${dual.stream !== false ? '流式无数据等待时间（秒）' : '单次请求等待时间（秒）'}</label>
+                    <div class="stsc-help-label-row"><label>${dual.stream !== false ? '流式无数据等待时间（秒）' : '单次请求等待时间（秒）'}</label> ${uiHelp("等待时间与后台保护", `<p>可设60～900秒，默认150秒。思考较慢时可先试300或600秒，修改后点击顶部“保存更改”；此值随API配置保存，首次请求和最多一次精简重试都使用同一等待时间，不再把重试限制为60秒。</p><p>流式：收到数据就重新计算无数据等待，每次请求的前台总等待上限为设置值的3倍。非流式：每次请求按设置的总时长等待。连接测试只发简短消息，不能保证实际自检也同样快；延长插件等待不能修复接口或中转商提前断连。</p><p>副API生成已自动开启后台保护：后台时间不计入前台超时，后台累计最多等待10分钟，返回后至少留15秒接收数据。此保护不作用于连接测试，也不能防止系统冻结、关闭网页或主API断连；生成时尽量保持酒馆在前台且不要锁屏。</p>`)}</div>
                     <input id="stsc_dual_timeout_seconds" class="text_pole" type="number" min="${STSC_DUAL_TIMEOUT_MIN}" max="${STSC_DUAL_TIMEOUT_MAX}" step="1" value="${normalizeDualApiTimeout(dual.timeoutSeconds)}">
-                    <div class="stsc-muted">可设60～900秒，默认150秒。思考较慢时可先试300或600秒，修改后点击顶部“保存更改”；此值随API配置保存，首次请求和最多一次精简重试都使用同一等待时间，不再把重试限制为60秒。</div>
-                    <div class="stsc-muted">流式：收到数据就重新计算无数据等待，每次请求的前台总等待上限为设置值的3倍。非流式：每次请求按设置的总时长等待。连接测试只发简短消息，不能保证实际自检也同样快；延长插件等待不能修复接口或中转商提前断连。</div>
-                    <div class="stsc-muted">副API生成已自动开启后台保护：后台时间不计入前台超时，后台累计最多等待10分钟，返回后至少留15秒接收数据。此保护不作用于连接测试，也不能防止系统冻结、关闭网页或主API断连；生成时尽量保持酒馆在前台且不要锁屏。</div>
+
+
+
                 </div>
                 <div class="stsc-field">
                     <label>瞬时错误补救</label>
-                    <label class="checkbox_label"><input id="stsc_dual_retry_transient" type="checkbox" ${dual.retryTransient ? 'checked' : ''}> 自动精简重试一次</label>
-                    <div class="stsc-muted">用于超时、限流、服务器异常、网络中断、完全没有可用自检答案或缺少复盘。已有部分答案时，漏题／缺依据只标记缺项，不因此重试、回退或停止。认证失败不重试；切后台后断连也不自动重发副API。</div>
+                    <div class="stsc-help-label-row"><label class="checkbox_label"><input id="stsc_dual_retry_transient" type="checkbox" ${dual.retryTransient ? 'checked' : ''}> 自动精简重试一次</label> ${uiHelp("自动精简重试一次", `<p>用于超时、限流、服务器异常、网络中断、完全没有可用自检答案或缺少复盘。已有部分答案时，漏题／缺依据只标记缺项，不因此重试、回退或停止。认证失败不重试；切后台后断连也不自动重发副API。</p>`)}</div>
+
                 </div>
             </div>
 
-            <div class="stsc-dual-regex-note" style="margin-top:10px">
+            <div class="stsc-inline-note">聊天正文读取 ${uiHelp('聊天正文读取说明', `<div class="stsc-dual-regex-note" style="margin-top:10px">
                 <b>聊天正文读取说明</b>
                 <span>自检API读取的是经过酒馆当前全局正则与角色局部出站正则处理后的聊天内容，与酒馆主API看到的正文保持一致。</span>
-            </div>
+            </div>`)}</div>
 
             <div class="stsc-dual-branch-card" style="margin-top:12px">
-                <label class="checkbox_label stsc-strong-checkbox">
+                <div class="stsc-help-label-row"><label class="checkbox_label stsc-strong-checkbox">
                     <input id="stsc_dual_transform_format" type="checkbox" ${dual.transformFormat ? 'checked' : ''}>
-                    将自检格式转化为强力规范
-                </label>
-                <div class="stsc-dual-branch-grid">
+                    将自检格式转化为强力规范</label> ${uiHelp('强力规范', `<div class="stsc-dual-branch-grid">
                     <div class="stsc-dual-branch ${!dual.transformFormat ? 'is-active' : ''}">
                         <b>不勾选</b>
                         <span>把问题、答案与依据原样作为 <code>Assistant role</code> 临时交给酒馆主API。</span>
@@ -4447,18 +4504,17 @@ function renderSettingsTab() {
                         <b>勾选后</b>
                         <span>插件把自检答案包装成更明确的执行规范，再作为 <code>System role</code> 临时交给酒馆主API。</span>
                     </div>
-                </div>
-                <div class="stsc-muted" style="margin-top:8px">无论选择哪一种，自检与规范都只用于本轮，不写入正式聊天记录。</div>
-                <label class="checkbox_label stsc-strong-checkbox" style="margin-top:12px">
+                </div><p>自检和规范只用于本轮，不写入正式聊天记录；此转换在本地完成，不增加一次API调用。</p>`)}</div>
+
+
+                <div class="stsc-help-label-row" style="margin-top:12px"><label class="checkbox_label stsc-strong-checkbox">
                     <input id="stsc_previous_review" type="checkbox" ${dual.previousReview ? 'checked' : ''}>
-                    开启上一轮复盘
-                </label>
-                <div class="stsc-muted">仅双API支持；检查上一轮自检与正文的疑似偏差。复盘结果只作为线索，不会自动修改剧情。</div>
-                <label class="checkbox_label" style="margin-top:8px">
+                    开启上一轮复盘</label> ${uiHelp("开启上一轮复盘", `<p>仅双API支持；检查上一轮自检与正文的疑似偏差。复盘结果只作为线索，不会自动修改剧情。</p>`)}</div>
+
+                <div class="stsc-help-label-row" style="margin-top:8px"><label class="checkbox_label">
                     <input id="stsc_review_content_only" type="checkbox" ${dual.reviewContentOnly ? 'checked' : ''} ${!dual.previousReview ? 'disabled' : ''}>
-                    过滤标签：复盘仅发送 &lt;content&gt; 内的正文
-                </label>
-                <div class="stsc-muted">不勾选：保留上一轮完整消息。勾选：只提取完整的 &lt;content&gt;…&lt;/content&gt; 内容，多个正文段按顺序合并；找不到正文时提示无法核对，不回退全文。仅影响副API的复盘正文及聊天中对应的上一轮消息，不修改聊天记录；仍沿用现有长度上限。</div>
+                    过滤标签：复盘仅发送 &lt;content&gt; 内的正文</label> ${uiHelp("过滤正文标签", `<p>不勾选：保留上一轮完整消息。勾选：只提取完整的 &lt;content&gt;…&lt;/content&gt; 内容，多个正文段按顺序合并；找不到正文时提示无法核对，不回退全文。仅影响副API的复盘正文及聊天中对应的上一轮消息，不修改聊天记录；仍沿用现有长度上限。</p>`)}</div>
+
             </div>
 
             <div class="stsc-grid-2" style="margin-top:12px">
@@ -4469,16 +4525,16 @@ function renderSettingsTab() {
                         <option value="stop" ${dual.failureMode === 'stop' ? 'selected' : ''}>停止本轮生成并提示错误</option>
                     </select>
                 </div>
-                <div class="stsc-dual-library-note">
+                <div class="stsc-inline-note">双API资料库说明 ${uiHelp('资料库在双API模式下', `<div class="stsc-dual-library-note">
                     <b>资料库在双API模式下</b>
                     <span>资料库自动问题会改成“自包含规则型问题”，要求自检API说清楚正文具体该怎么写、怎么遵照；酒馆主API即使没有直接读取资料原文，也能看懂答案。</span>
-                </div>
+                </div>`)}</div>
             </div>
         </div>
 
         <div class="stsc-section">
-            <div class="stsc-section-title">自检与快捷指令默认注入位置</div>
-            <div class="stsc-muted">默认使用“聊天深度0 / System”，使自检要求靠近本轮回复，也兼容没有主提示词槽位的预设。旧版默认“系统最前 / 0 / System”会迁移一次，自定义位置保留；可手动改回，但相对位置依赖预设的主提示词槽位。此设置不改变模型的思考参数。</div>
+            <div class="stsc-section-title">自检与快捷指令默认注入位置 ${uiHelp("自检与快捷指令默认注入位置", `<p>默认使用“聊天深度0 / System”，使自检要求靠近本轮回复，也兼容没有主提示词槽位的预设。旧版默认“系统最前 / 0 / System”会迁移一次，自定义位置保留；可手动改回，但相对位置依赖预设的主提示词槽位。此设置不改变模型的思考参数。</p>`)}</div>
+
             <div class="stsc-grid-3" style="margin-top:10px">
                 <div class="stsc-field"><label>位置</label><select id="stsc_injection_position" class="text_pole">
                     <option value="before" ${settings.injection.position === 'before' ? 'selected' : ''}>系统最前</option>
@@ -4493,13 +4549,18 @@ function renderSettingsTab() {
                 </select></div>
             </div>
         </div>
-        <div class="stsc-section">
-            <div class="stsc-section-title">上下文处理</div>
-            <div>插件不会在流式生成期间添加整段遮罩。建议使用 README 中提供的正则，仅隐藏 &lt;stsc_self_check&gt; 标签内的自检内容。</div>
+        <div class="stsc-section stsc-quiet-section"><div class="stsc-section-title">上下文与标签 ${uiHelp('上下文处理', `<div>插件不会在流式生成期间添加整段遮罩。建议使用 README 中提供的正则，仅隐藏 &lt;stsc_self_check&gt; 标签内的自检内容。</div>
             <div>生成完成后，插件会提取自检并从聊天正文中剥离。自检不会随聊天正文发给下一轮主API；开启双API复盘时，会将上一轮自检与正文提供给自检API。</div>
             <div class="stsc-code-note">&lt;stsc_self_check&gt;…&lt;/stsc_self_check&gt; → 正则隐藏并由插件保存
-结束标签之后 → 正常流式正文</div>
+结束标签之后 → 正常流式正文</div>`)}</div></div>
+        <div class="stsc-section">
+            <div class="stsc-section-title">更新提示</div>
+            <div class="stsc-help-label-row"><label class="checkbox_label"><input id="stsc_update_notices_enabled" type="checkbox" ${settings.updateNotice?.enabled !== false ? 'checked' : ''}> 开启更新提示</label> ${uiHelp("开启更新提示", `<p>开启：每个新版本主动弹窗提示一次；未更新前，魔法棒入口和左上角版本号持续显示红点。</p><p>关闭：不主动弹窗；两个入口各提示一次，点击对应入口后该红点消失，刷新也不再提示同一版本。下个新版本重新提示。</p><p>保存更改后生效。关闭提醒不会关闭更新检查，仍可点击版本号手动查看和更新。</p>`)}</div>
+
+
+
         </div>
+        ${devMigrationSettingsHtml()}
     `);
 
     if (dualVisible) {
@@ -4513,18 +4574,25 @@ function renderAppearanceTab() {
     const settings = getUiSettings();
     $('#stsc_tab_appearance').html(`
         <div class="stsc-section">
-            <div class="stsc-section-title">主题与颜色</div>
-            <div class="stsc-field"><label>插件配色</label><select id="stsc_theme" class="text_pole">
-                <option value="default" ${settings.appearance.theme === 'default' ? 'selected' : ''}>默认：跟随 SillyTavern 美化</option>
-                <option value="rose" ${settings.appearance.theme === 'rose' ? 'selected' : ''}>樱雾粉</option><option value="blue" ${settings.appearance.theme === 'blue' ? 'selected' : ''}>月光蓝</option>
-                <option value="mint" ${settings.appearance.theme === 'mint' ? 'selected' : ''}>青瓷绿</option><option value="violet" ${settings.appearance.theme === 'violet' ? 'selected' : ''}>暮藤紫</option><option value="gold" ${settings.appearance.theme === 'gold' ? 'selected' : ''}>奶杏金</option>
-            </select></div>
+            <div class="stsc-palette-heading">
+                <div class="stsc-section-title">主题与颜色</div>
+                <div class="stsc-mode-options" role="radiogroup" aria-label="明暗模式">
+                    <label><input type="radio" name="stsc_mode" value="day" ${settings.appearance.themeMode !== 'night' ? 'checked' : ''}><span><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>日间</span></label>
+                    <label><input type="radio" name="stsc_mode" value="night" ${settings.appearance.themeMode === 'night' ? 'checked' : ''}><span><svg class="stsc-line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8.5 8.5 0 0 1 10 4a8.4 8.4 0 1 0 10 10Z"/></svg>夜间</span></label>
+                </div>
+            </div>
+            <div class="stsc-theme-options" role="radiogroup" aria-label="插件配色">
+                ${STSC_THEMES.map(theme => `<label>
+                    <input type="radio" name="stsc_theme" value="${theme.id}" ${settings.appearance.theme === theme.id ? 'checked' : ''}>
+                    <span><i aria-hidden="true"></i>${theme.name}</span>
+                </label>`).join('')}
+            </div>
         </div>
         <div class="stsc-section">
             <div class="stsc-section-title">悬浮按钮</div>
             <label class="checkbox_label"><span class="stsc-signal ${settings.appearance.floatingEnabled ? 'is-on' : 'is-off'}"></span><input id="stsc_floating_enabled" type="checkbox" ${settings.appearance.floatingEnabled ? 'checked' : ''}> 显示悬浮按钮</label>
             <div class="stsc-floating-customizer">
-                <div class="stsc-field stsc-range-field"><label>透明度 <span id="stsc_floating_opacity_value">${Math.round(settings.appearance.floatingOpacity * 100)}%</span></label><input id="stsc_floating_opacity" type="range" min="10" max="100" step="1" value="${Math.round(settings.appearance.floatingOpacity * 100)}"></div>
+                <div class="stsc-field stsc-range-field"><div class="stsc-help-label-row"><label for="stsc_floating_opacity">静置时不透明度 <span id="stsc_floating_opacity_value">${Math.round(settings.appearance.floatingOpacity * 100)}%</span></label>${uiHelp('悬浮图标', '<p>数值越低，平时的图标越淡。鼠标悬停、按住、拖动或用键盘选中时，图标会完全显现。不会改变已打开的悬浮窗或提醒角标。</p>')}</div><input id="stsc_floating_opacity" type="range" min="10" max="100" step="1" value="${Math.round(settings.appearance.floatingOpacity * 100)}"></div>
                 <div class="stsc-field stsc-range-field"><label>按钮大小 <span id="stsc_floating_button_size_value">${Math.round(settings.appearance.floatingButtonSize)}px</span></label><input id="stsc_floating_button_size" type="range" min="34" max="50" step="2" value="${Math.round(settings.appearance.floatingButtonSize)}"></div>
             </div>
         </div>
@@ -4533,15 +4601,20 @@ function renderAppearanceTab() {
             <div class="stsc-floating-customizer">
                 <div class="stsc-field"><label>样式</label><select id="stsc_floating_style" class="text_pole"><option value="theme" ${settings.appearance.floatingStyle === 'theme' ? 'selected' : ''}>跟随插件主题</option><option value="glass" ${settings.appearance.floatingStyle === 'glass' ? 'selected' : ''}>磨砂玻璃</option><option value="solid" ${settings.appearance.floatingStyle === 'solid' ? 'selected' : ''}>纯色卡片</option><option value="minimal" ${settings.appearance.floatingStyle === 'minimal' ? 'selected' : ''}>轻量极简</option></select></div>
                 <div class="stsc-field stsc-range-field"><label>宽度 <span id="stsc_floating_width_value">${Math.round(settings.appearance.floatingWidth)}px</span></label><input id="stsc_floating_width" type="range" min="300" max="680" step="10" value="${Math.round(settings.appearance.floatingWidth)}"></div>
-                <div class="stsc-field stsc-range-field"><label>高度 <span id="stsc_floating_height_value">${Math.round(settings.appearance.floatingHeight)}px</span></label><input id="stsc_floating_height" type="range" min="300" max="820" step="10" value="${Math.round(settings.appearance.floatingHeight)}"></div>
+                <div class="stsc-field stsc-range-field"><div class="stsc-help-label-row"><label>高度 <span id="stsc_floating_height_value">${Math.round(settings.appearance.floatingHeight)}px</span></label> ${uiHelp("移动端悬浮窗", `<p>移动端会自动限制在安全区域内；悬浮按钮拖到左右边缘后仅收起一小部分，按钮位置会持续保存。</p>`)}</div><input id="stsc_floating_height" type="range" min="300" max="820" step="10" value="${Math.round(settings.appearance.floatingHeight)}"></div>
             </div>
-            <div class="stsc-muted">移动端会自动限制在安全区域内，拖到左右边缘后会收纳一半；悬浮按钮位置会持续保存。</div>
+
         </div>`);
 }
 
 
+function releaseNotes(info) {
+    const items = Array.isArray(info?.notes) ? info.notes : info?.changes;
+    return Array.isArray(items) ? items.filter(item => typeof item === 'string' && item.trim()).slice(0, 30) : [];
+}
+
 function releaseChangesHtml(info) {
-    const changes = Array.isArray(info?.changes) ? info.changes.filter(item => typeof item === 'string' && item.trim()) : [];
+    const changes = releaseNotes(info);
     if (!changes.length) return '<div class="stsc-muted">暂无详细更新说明。</div>';
     return `<ul class="stsc-release-change-list">${changes.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
 }
@@ -4756,7 +4829,7 @@ function renderFloatingInstructionPage() {
                     <div class="stsc-floating-instruction-name">${escapeHtml(instruction.name)}</div>
                     <select class="text_pole stsc-floating-instruction-mode" data-floating-instruction-mode aria-label="${escapeHtml(instruction.name)}的启用方式" ${empty ? 'disabled' : ''}>
                         <option value="off" ${mode === 'off' ? 'selected' : ''}>关闭</option>
-                        <option value="once" ${mode === 'once' ? 'selected' : ''}>临时一轮（默认）</option>
+                        <option value="once" ${mode === 'once' ? 'selected' : ''}>临时一轮</option>
                         <option value="always" ${mode === 'always' ? 'selected' : ''}>常开</option>
                     </select>
                 </div>
@@ -4790,14 +4863,17 @@ function renderFloatingCheckPage() {
         return;
     }
 
-    $('#stsc_floating_subtitle').text(`${statusText(latest.status)}｜${new Date(latest.timestamp).toLocaleString()}`);
+    $('#stsc_floating_subtitle').text(`${new Date(latest.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${latest.characterName || '当前聊天'}`);
     const issues = (latest.formatIssues || []).length
-        ? `<div class="stsc-section"><div class="stsc-section-title stsc-status-warning">${latest.status === 'dual_partial' ? '缺项与格式提示' : '格式提示'}</div>${latest.formatIssues.map(x => `<div>• ${escapeHtml(x)}</div>`).join('')}</div>`
+        ? `<details class="stsc-floating-issues"><summary class="stsc-status-warning">${latest.status === 'dual_partial' ? '缺项与格式提示' : '格式提示'}（${latest.formatIssues.length}）</summary>${latest.formatIssues.map(x => `<div>${escapeHtml(x)}</div>`).join('')}</details>`
         : '';
     const answers = (latest.answers || []).length
-        ? latest.answers.map((answer, index) => renderAnswerCard(answer, index)).join('')
+        ? latest.answers.map((answer, index) => {
+            const state = !answer.answer ? '未回答' : answer.requireEvidence && !answer.evidence ? '缺依据' : '已回答';
+            return `<details class="stsc-floating-answer"><summary><span class="stsc-floating-q">Q${index + 1}</span><span class="stsc-floating-question-preview">${escapeHtml(answer.question || '未命名问题')}</span><span class="stsc-floating-answer-state ${state === '已回答' ? '' : 'is-incomplete'}">${state}</span></summary>${renderAnswerCard(answer, index)}</details>`;
+        }).join('')
         : `<div class="stsc-test-result">${escapeHtml(latest.rawCheck || '没有可显示的自检内容。')}</div>`;
-    $('#stsc_floating_content').html(`${issues}${answers}`);
+    $('#stsc_floating_content').html(`<div class="stsc-floating-result-summary"><span class="stsc-status-pill ${statusClass(latest.status)}">${escapeHtml(statusText(latest.status))}</span><span>${latest.answeredCount || 0}/${latest.expectedCount || 0} 题</span>${latest.answers?.length > 1 ? '<button type="button" class="stsc-floating-expand" data-floating-expand>展开全部</button>' : ''}</div>${issues}${answers}`);
 }
 
 function renderFloatingReviewPage() {
@@ -4940,14 +5016,15 @@ function closeManager() {
     requestUnsavedDecision(performCloseManager);
 }
 
-function openDialog(title, bodyHtml, footerHtml = '') {
+function openDialog(title, bodyHtml, footerHtml = '', variant = '') {
     errorHelpState = null;
     referencePlanDialogState = null;
     referenceSourceDialogState = null;
     $('#stsc_dialog_title').text(title || '操作');
     $('#stsc_dialog_body').html(bodyHtml || '');
     $('#stsc_dialog_footer').html(footerHtml || '');
-    $('#stsc_dialog_overlay').removeClass('stsc-hidden').attr('aria-hidden', 'false');
+    $('#stsc_dialog_overlay').toggleClass('stsc-compact-confirm', variant === 'unsaved')
+        .removeClass('stsc-hidden').attr('aria-hidden', 'false');
     $('body').addClass('stsc-modal-open');
 }
 
@@ -4981,8 +5058,8 @@ function performSwitchTab(tab) {
     closePresetSearch();
     const settings = getUiSettings();
     settings.ui.activeTab = tab;
-    $('.stsc-tab').removeClass('active');
-    $(`.stsc-tab[data-tab="${tab}"]`).addClass('active');
+    $('.stsc-tab').removeClass('active').attr('aria-selected', 'false');
+    $(`.stsc-tab[data-tab="${tab}"]`).addClass('active').attr('aria-selected', 'true');
     $('.stsc-tab-panel').removeClass('active');
     $(`#stsc_tab_${tab}`).addClass('active');
 }
@@ -5665,6 +5742,28 @@ ${questionText}
 }
 
 function bindUiEvents() {
+    $('#stsc_floating_panel').on('click', '[data-floating-expand]', function () {
+        const cards = document.querySelectorAll('#stsc_floating_content .stsc-floating-answer');
+        const open = Array.from(cards).some(card => !card.open);
+        cards.forEach(card => { card.open = open; });
+        this.textContent = open ? '收起全部' : '展开全部';
+    });
+    // Escape dismisses only this topmost help, not the manager beneath it.
+    document.getElementById('stsc_help_dialog')?.addEventListener('keydown', event => {
+        if (event.key === 'Escape') event.stopPropagation();
+    });
+    // An independent native modal keeps help from replacing an in-progress operation dialog.
+    $('#stsc_manager_overlay, #stsc_dialog_overlay, #stsc_floating_panel').on('click', '[data-ui-help]', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        openUiHelp(this);
+    });
+    $('#stsc_help_close').on('click', () => document.getElementById('stsc_help_dialog')?.close());
+    $('#stsc_help_dialog').on('click', function (event) {
+        if (event.target !== this) return;
+        const box = this.getBoundingClientRect();
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) this.close();
+    });
     $('#stsc_dialog_overlay').on('input', '#stsc_error_help_search', function () {
         if (!errorHelpState) return;
         errorHelpState.query = this.value;
@@ -5751,6 +5850,7 @@ function bindUiEvents() {
         if (event.key !== 'Escape') return;
         if (!$('#stsc_dialog_overlay').hasClass('stsc-hidden')) closeDialog();
         else if (!$('#stsc_manager_overlay').hasClass('stsc-hidden')) closeManager();
+        else if (!$('#stsc_floating_panel').hasClass('stsc-hidden')) toggleFloatingPanel(false);
     });
 
     $('#stsc_manager_overlay').on('click', '.stsc-tab', function () {
@@ -5801,7 +5901,15 @@ function bindUiEvents() {
         }
         preset.name = nextName;
         markDirty();
-        renderAll();
+        // A blur must not replace the button the user is clicking next (including help).
+        $('#stsc_tab_presets .stsc-preset-select').find('option').each(function () {
+            // A new option also invalidates Select2's cached search text for this entry.
+            if (this.value === preset.id) $(this).replaceWith(new Option(nextName, this.value, this.defaultSelected, this.selected));
+        });
+        $('#stsc_tab_presets .stsc-preset-select').trigger('change.select2');
+        renderManagerSubtitle();
+        renderStatusTab();
+        renderFloating();
     });
 
     $('#stsc_manager_overlay').on('change', '#stsc_preset_enabled', function () {
@@ -6113,10 +6221,15 @@ function bindUiEvents() {
         markDirty();
     });
 
-    $('#stsc_manager_overlay').on('change', '#stsc_theme', function () {
+    $('#stsc_manager_overlay').on('change', 'input[name="stsc_theme"]', function () {
+        if (!STSC_THEMES.some(theme => theme.id === this.value)) return;
         getUiSettings().appearance.theme = this.value;
         markDirty();
-        applyTheme(getUiSettings());
+        renderFloating();
+    });
+    $('#stsc_manager_overlay').on('change', 'input[name="stsc_mode"]', function () {
+        getUiSettings().appearance.themeMode = this.value === 'night' ? 'night' : 'day';
+        markDirty();
         renderFloating();
     });
     $('#stsc_manager_overlay').on('change', '#stsc_floating_enabled', function () {
@@ -6132,7 +6245,7 @@ function bindUiEvents() {
         layoutFloatingPanel();
     });
     $('#stsc_manager_overlay').on('input change', '#stsc_floating_opacity', function () {
-        getUiSettings().appearance.floatingOpacity = clampNumber(Number(this.value) / 100, 0.1, 1, 0.94);
+        getUiSettings().appearance.floatingOpacity = clampNumber(Number(this.value) / 100, 0.1, 1, DEFAULT_SETTINGS.appearance.floatingOpacity);
         $('#stsc_floating_opacity_value').text(`${Math.round(getUiSettings().appearance.floatingOpacity * 100)}%`);
         markDirty();
         applyFloatingAppearance(getUiSettings());
@@ -6146,14 +6259,14 @@ function bindUiEvents() {
         if (!$('#stsc_floating_panel').hasClass('stsc-hidden')) layoutFloatingPanel();
     });
     $('#stsc_manager_overlay').on('input change', '#stsc_floating_width', function () {
-        getUiSettings().appearance.floatingWidth = clampNumber(this.value, 300, 680, 420);
+        getUiSettings().appearance.floatingWidth = clampNumber(this.value, 300, 680, DEFAULT_SETTINGS.appearance.floatingWidth);
         $('#stsc_floating_width_value').text(`${Math.round(getUiSettings().appearance.floatingWidth)}px`);
         markDirty();
         applyFloatingAppearance(getUiSettings());
         layoutFloatingPanel();
     });
     $('#stsc_manager_overlay').on('input change', '#stsc_floating_height', function () {
-        getUiSettings().appearance.floatingHeight = clampNumber(this.value, 300, 820, 640);
+        getUiSettings().appearance.floatingHeight = clampNumber(this.value, 300, 820, DEFAULT_SETTINGS.appearance.floatingHeight);
         $('#stsc_floating_height_value').text(`${Math.round(getUiSettings().appearance.floatingHeight)}px`);
         markDirty();
         applyFloatingAppearance(getUiSettings());
@@ -6497,6 +6610,7 @@ function bindUiEvents() {
                 const migrated = applyDevSettingsMigration({ restore });
                 closeDialog();
                 applyTheme(migrated);
+                performSwitchTab('settings');
                 renderAll();
                 toastr.success(restore ? '已恢复迁入前的正式版设置。' : 'DEV 设置已迁入并保存。请在酒馆扩展页停用 DEV 并刷新页面。', '墨提斯之镜');
             } catch (error) {
@@ -6894,7 +7008,7 @@ async function fetchRemoteReleaseInfo() {
         version,
         releasedAt: String(info?.releasedAt || ''),
         title: String(info?.title || ''),
-        changes: Array.isArray(info?.changes) ? info.changes.filter(item => typeof item === 'string').slice(0, 30) : [],
+        notes: releaseNotes(info),
     };
 }
 
@@ -6949,13 +7063,9 @@ function refreshPluginUpdateNotice() {
         saveSettings();
     }
 
-    const versionText = updateAvailableVersion ? ` v${updateAvailableVersion}` : '';
-    const detail = Array.isArray(latestRemoteReleaseInfo?.changes) && latestRemoteReleaseInfo.changes.length
-        ? ` 更新内容：${latestRemoteReleaseInfo.changes.slice(0, 2).join('；')}`
-        : '';
     const toast = toastr.info(
-        `检测到“墨提斯之镜”有新版本${versionText}。${detail} 点击打开插件内更新页面。`,
-        '插件有更新｜立即查看',
+        '墨提斯之镜有新版本可更新。',
+        '',
         {
             timeOut: 0,
             extendedTimeOut: 0,
